@@ -9,10 +9,13 @@ import {
   Stethoscope,
   Key,
   AlertCircle,
+  MessageCircle,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import type { RegulationRequest } from '../../services/regulation';
 import { useMunicipalityBranding } from '../../hooks/useMunicipalityBranding';
 import { formatCPF, formatCNS, formatDateBR } from '../../utils/brazilianFormatters';
+import { buildWhatsAppAppointmentUrl } from '../../utils/whatsappNotification';
 
 export interface RegulationRequestPrintModalProps {
   isOpen: boolean;
@@ -31,6 +34,17 @@ export const RegulationRequestPrintModal: React.FC<RegulationRequestPrintModalPr
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleSendWhatsApp = () => {
+    const { url, hasPhone } = buildWhatsAppAppointmentUrl(
+      request,
+      branding?.fullName || 'Secretaria Municipal de Saúde',
+    );
+    if (!hasPhone) {
+      toast.info('Paciente sem telefone cadastrado. Selecione o contato ou ACS no WhatsApp.');
+    }
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   // Extração e normalização dos dados do paciente
@@ -108,6 +122,15 @@ export const RegulationRequestPrintModal: React.FC<RegulationRequestPrintModalPr
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSendWhatsApp}
+            className="px-3.5 py-2 bg-[#25D366] hover:bg-[#1fb858] text-white rounded-md text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors cursor-pointer shadow-sm active:scale-95"
+            title="Enviar comprovante e instruções de preparo via WhatsApp"
+          >
+            <MessageCircle className="w-4 h-4" />
+            <span className="hidden sm:inline">Enviar WhatsApp</span>
+          </button>
           <button
             type="button"
             onClick={handlePrint}
