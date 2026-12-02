@@ -290,4 +290,127 @@ describe('ReceptionService - Interoperabilidade e-SUS Regulação e SINPeP', () 
 
     expect(autoRegisterSpy).not.toHaveBeenCalled();
   });
+
+  it('deve identificar paciente sem CPF como cadastrado (isRegistered: true) quando o CNS já existe no banco', async () => {
+    mockedAxios.post.mockResolvedValueOnce({
+      data: {
+        hits: {
+          hits: [
+            {
+              _source: {
+                coSolicitacao: 'ESUS-CNS-ONLY-1',
+                hrMarcacao: '09:00',
+                dtMarcacao: '2026-12-02',
+                noProcedimentoInterno: 'CONSULTA EM CARDIOLOGIA',
+                pacienteNome: 'PACIENTE TESTE SEM CPF',
+                pacienteNuCpf: null,
+                pacienteNuCns: '700000000000099',
+                noEstabelecimentoExecutante: 'POLICLINICA MODELO',
+                coCnesEstabelecimentoExecutante: '2606712',
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    // 1a chamada select: patients por CNS; 2a: queueSettings; 3a: attendanceQueue
+    mockDb.select
+      .mockReturnValueOnce({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockResolvedValue([
+            { id: 'pat-cns-existing', cpf: null, cns: '700000000000099' },
+          ]),
+        }),
+      })
+      .mockReturnValueOnce({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockResolvedValue([{ id: 'priority_rule', value: 'PRIORITY_FIRST' }]),
+        }),
+      })
+      .mockReturnValueOnce({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockResolvedValue([]),
+        }),
+      });
+
+    const result = await service.getEsusSchedule('2026-12-02', '2606712', false);
+
+    expect(result['CONSULTA EM CARDIOLOGIA']).toHaveLength(1);
+    expect(result['CONSULTA EM CARDIOLOGIA'][0]).toMatchObject({
+      isRegistered: true,
+      patientId: 'pat-cns-existing',
+      pacienteNuCns: '700000000000099',
+    });
+  });
+
+  it('deve reutilizar paciente já cadastrado pelo CNS em createPatientFromEsus sem erro de chave duplicada', async () => {
+    const enqueueSpy = jest.spyOn(service, 'enqueuePatient').mockResolvedValue({ id: 'q-1' } as any);
+
+    // 1. lookup patient by CNS -> encontra existente
+    // 2. lookup patientAnamnesis -> já existe
+    // 3. lookup patientPhones -> lista vazia
+    mockDb.select
+      .mockReturnValueOnce({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockReturnValue({
+            limit: jest.fn().mockResolvedValue([
+              {
+                id: 'pat-existente-cns',
+                name: 'PACIENTE FICTICIO EXISTENTE',
+                cpf: null,
+                cns: '700000000000099',
+                healthCenterId: null,
+                healthAgentId: null,
+                address: null,
+              },
+            ]),
+          }),
+        }),
+      })
+      .mockReturnValueOnce({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockReturnValue({
+            limit: jest.fn().mockResolvedValue([{ id: 'anam-1' }]),
+          }),
+        }),
+      })
+      .mockReturnValueOnce({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockResolvedValue([]),
+        }),
+      });
+
+    mockDb.update = jest.fn().mockReturnValue({
+      set: jest.fn().mockReturnValue({
+        where: jest.fn().mockResolvedValue(undefined),
+      }),
+    });
+
+    const res = await service.createPatientFromEsus({
+      esusData: {
+        pacienteNome: 'PACIENTE FICTICIO EXISTENTE',
+        pacienteNuCpf: null,
+        pacienteNuCns: '700000000000099',
+        noProcedimentoInterno: 'CONSULTA EM CARDIOLOGIA',
+        dtMarcacao: '2026-12-02',
+        coSolicitacao: 'ESUS-CNS-ONLY-1',
+      },
+      healthCenterId: 'hc-1',
+      healthAgentId: 'acs-1',
+      phones: [{ number: '(83) 98888-0001', isWhatsapp: true }],
+      priority: 'PRIORITARIO',
+    });
+
+    expect(res).toEqual({ patientId: 'pat-existente-cns', reusedExisting: true });
+    expect(mockDb.update).toHaveBeenCalledTimes(1);
+    expect(enqueueSpy).toHaveBeenCalledWith(
+      'pat-existente-cns',
+      'CONSULTA EM CARDIOLOGIA',
+      '2026-12-02',
+      'ESUS-CNS-ONLY-1',
+      expect.any(Object),
+      'PRIORITARIO',
+    );
+  });
 });

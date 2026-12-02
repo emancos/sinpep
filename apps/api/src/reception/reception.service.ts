@@ -335,16 +335,66 @@ export class ReceptionService {
       console.error('[Reception] Erro ao carregar solicitações agendadas do SINPeP:', reqErr);
     }
 
-    // Extract CPFs
-    const cpfs = Array.from(new Set(records.map((r: any) => r.pacienteNuCpf).filter(Boolean))) as string[];
-    let localPatients: Record<string, string> = {};
-    
-    if (cpfs.length > 0) {
-      const patients = await this.db.select({ id: schema.patients.id, cpf: schema.patients.cpf }).from(schema.patients).where(inArray(schema.patients.cpf, cpfs));
-      localPatients = patients.reduce((acc, p) => {
-        if (p.cpf) acc[p.cpf] = p.id;
-        return acc;
-      }, {} as Record<string, string>);
+    // Extract CPFs and CNSs (with normalized digits fallback to avoid false "Novo" matches)
+    const normalizeDigits = (val?: string | null) => String(val || '').replace(/\D/g, '');
+    const formatCpfDigits = (digits: string) =>
+      digits.length === 11
+        ? digits.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')
+        : digits;
+
+    const cpfCandidates = new Set<string>();
+    const cnsCandidates = new Set<string>();
+    for (const r of records) {
+      if (r.pacienteNuCpf) {
+        const rawCpf = String(r.pacienteNuCpf).trim();
+        const digits = normalizeDigits(rawCpf);
+        if (rawCpf) cpfCandidates.add(rawCpf);
+        if (digits) {
+          cpfCandidates.add(digits);
+          if (digits.length === 11) cpfCandidates.add(formatCpfDigits(digits));
+        }
+      }
+      if (r.pacienteNuCns) {
+        const rawCns = String(r.pacienteNuCns).trim();
+        const digits = normalizeDigits(rawCns);
+        if (rawCns) cnsCandidates.add(rawCns);
+        if (digits) cnsCandidates.add(digits);
+      }
+    }
+
+    const localPatientsByCpf: Record<string, string> = {};
+    const localPatientsByCns: Record<string, string> = {};
+
+    const matchConditions = [];
+    if (cpfCandidates.size > 0) {
+      matchConditions.push(inArray(schema.patients.cpf, Array.from(cpfCandidates)));
+    }
+    if (cnsCandidates.size > 0) {
+      matchConditions.push(inArray(schema.patients.cns, Array.from(cnsCandidates)));
+    }
+
+    if (matchConditions.length > 0) {
+      const patients = await this.db
+        .select({
+          id: schema.patients.id,
+          cpf: schema.patients.cpf,
+          cns: schema.patients.cns,
+        })
+        .from(schema.patients)
+        .where(matchConditions.length === 1 ? matchConditions[0] : or(...matchConditions));
+
+      for (const p of patients) {
+        if (p.cpf) {
+          localPatientsByCpf[p.cpf] = p.id;
+          const cpfDigits = normalizeDigits(p.cpf);
+          if (cpfDigits) localPatientsByCpf[cpfDigits] = p.id;
+        }
+        if (p.cns) {
+          localPatientsByCns[p.cns] = p.id;
+          const cnsDigits = normalizeDigits(p.cns);
+          if (cnsDigits) localPatientsByCns[cnsDigits] = p.id;
+        }
+      }
     }
 
     // Check attendance queue and queue settings for today
@@ -411,7 +461,15 @@ export class ReceptionService {
         groupedBySpecialty[spec] = [];
       }
 
-      const patientId = record.patientId || (record.pacienteNuCpf ? localPatients[record.pacienteNuCpf] : null);
+      const recCpfDigits = normalizeDigits(record.pacienteNuCpf);
+      const recCnsDigits = normalizeDigits(record.pacienteNuCns);
+      const patientId =
+        record.patientId ||
+        (record.pacienteNuCpf ? localPatientsByCpf[record.pacienteNuCpf] : null) ||
+        (recCpfDigits ? localPatientsByCpf[recCpfDigits] : null) ||
+        (record.pacienteNuCns ? localPatientsByCns[record.pacienteNuCns] : null) ||
+        (recCnsDigits ? localPatientsByCns[recCnsDigits] : null) ||
+        null;
       const qItem = queueItems.find(q => q.esusSolicitacaoId === record.coSolicitacao);
       const calculatedOrder = qItem ? orderMap.get(qItem.id) || qItem.queueOrder : null;
 
@@ -568,57 +626,146 @@ export class ReceptionService {
 
   async createPatientFromEsus(payload: any) {
     const { esusData, healthCenterId, healthAgentId, phones } = payload;
-    
-    const patientId = crypto.randomUUID();
-    
-    // Create Patient
-    await this.db.insert(schema.patients).values({
-      id: patientId,
-      name: esusData.pacienteNome,
-      cpf: esusData.pacienteNuCpf,
-      cns: esusData.pacienteNuCns,
-      birthDate: esusData.pacienteDtNascimento ? new Date(esusData.pacienteDtNascimento).toISOString() : new Date().toISOString(),
-      gender: esusData.pacienteCoSexo === 'F' ? 'Feminino' : esusData.pacienteCoSexo === 'M' ? 'Masculino' : 'Outro',
-      healthCenterId: healthCenterId,
-      healthAgentId: healthAgentId || null,
-      address: esusData.pacienteEndereco ? `${esusData.pacienteEndereco} - ${esusData.pacienteBairro} - CEP: ${esusData.pacienteCep}` : null,
-      isActive: true,
-      updatedAt: new Date().toISOString()
-    });
 
-    // Create Base Anamnesis
-    await this.db.insert(schema.patientAnamnesis).values({
-      id: crypto.randomUUID(),
-      patientId,
-      updatedAt: new Date().toISOString()
-    });
+    const rawCpf = esusData?.pacienteNuCpf ? String(esusData.pacienteNuCpf).trim() : null;
+    const rawCns = esusData?.pacienteNuCns ? String(esusData.pacienteNuCns).trim() : null;
+    const cpfDigits = rawCpf ? rawCpf.replace(/\D/g, '') : '';
+    const cnsDigits = rawCns ? rawCns.replace(/\D/g, '') : '';
+    const formattedCpf =
+      cpfDigits.length === 11
+        ? cpfDigits.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')
+        : rawCpf;
 
-    // Add Phones
+    // 1. Verifica se o paciente já existe no banco por CNS ou CPF antes de inserir
+    const lookupConditions = [];
+    if (rawCns) {
+      const cnsValues = Array.from(new Set([rawCns, cnsDigits].filter(Boolean)));
+      lookupConditions.push(inArray(schema.patients.cns, cnsValues));
+    }
+    if (rawCpf) {
+      const cpfValues = Array.from(new Set([rawCpf, cpfDigits, formattedCpf].filter(Boolean) as string[]));
+      lookupConditions.push(inArray(schema.patients.cpf, cpfValues));
+    }
+
+    let existingPatient: any = null;
+    if (lookupConditions.length > 0) {
+      const found = await this.db
+        .select()
+        .from(schema.patients)
+        .where(lookupConditions.length === 1 ? lookupConditions[0] : or(...lookupConditions))
+        .limit(1);
+      existingPatient = found[0] || null;
+    }
+
+    const now = new Date().toISOString();
+    const builtAddress = esusData?.pacienteEndereco
+      ? `${esusData.pacienteEndereco} - ${esusData.pacienteBairro} - CEP: ${esusData.pacienteCep}`
+      : null;
+
+    let patientId: string;
+    let reusedExisting = false;
+
+    if (existingPatient) {
+      patientId = existingPatient.id;
+      reusedExisting = true;
+
+      // Complementa dados faltantes sem sobrescrever informações já preenchidas
+      const updatePayload: Record<string, any> = {
+        isActive: true,
+        updatedAt: now,
+      };
+      if (!existingPatient.cpf && rawCpf) updatePayload.cpf = rawCpf;
+      if (!existingPatient.cns && rawCns) updatePayload.cns = rawCns;
+      if (!existingPatient.healthCenterId && healthCenterId) updatePayload.healthCenterId = healthCenterId;
+      if (!existingPatient.healthAgentId && healthAgentId) updatePayload.healthAgentId = healthAgentId;
+      if (!existingPatient.address && builtAddress) updatePayload.address = builtAddress;
+
+      await this.db
+        .update(schema.patients)
+        .set(updatePayload)
+        .where(eq(schema.patients.id, patientId));
+
+      // Garante existência de anamnese base
+      const existingAnamnesis = await this.db
+        .select({ id: schema.patientAnamnesis.id })
+        .from(schema.patientAnamnesis)
+        .where(eq(schema.patientAnamnesis.patientId, patientId))
+        .limit(1);
+
+      if (existingAnamnesis.length === 0) {
+        await this.db.insert(schema.patientAnamnesis).values({
+          id: crypto.randomUUID(),
+          patientId,
+          updatedAt: now,
+        });
+      }
+    } else {
+      patientId = crypto.randomUUID();
+
+      // Create Patient
+      await this.db.insert(schema.patients).values({
+        id: patientId,
+        name: esusData.pacienteNome,
+        cpf: rawCpf || null,
+        cns: rawCns || null,
+        birthDate: esusData.pacienteDtNascimento
+          ? new Date(esusData.pacienteDtNascimento).toISOString()
+          : now,
+        gender: esusData.pacienteCoSexo === 'F' ? 'Feminino' : esusData.pacienteCoSexo === 'M' ? 'Masculino' : 'Outro',
+        healthCenterId: healthCenterId,
+        healthAgentId: healthAgentId || null,
+        address: builtAddress,
+        isActive: true,
+        updatedAt: now,
+      });
+
+      // Create Base Anamnesis
+      await this.db.insert(schema.patientAnamnesis).values({
+        id: crypto.randomUUID(),
+        patientId,
+        updatedAt: now,
+      });
+    }
+
+    // Add Phones (evita duplicação quando reutilizando paciente existente)
     if (phones && Array.isArray(phones)) {
+      const existingPhones = reusedExisting
+        ? await this.db
+            .select({ phoneNumber: schema.patientPhones.phoneNumber })
+            .from(schema.patientPhones)
+            .where(eq(schema.patientPhones.patientId, patientId))
+        : [];
+      const existingPhoneSet = new Set(
+        existingPhones.map((ep: any) => String(ep.phoneNumber || '').replace(/\D/g, '')),
+      );
+
       for (const p of phones) {
         if (p.number) {
+          const digits = String(p.number).replace(/\D/g, '');
+          if (digits && existingPhoneSet.has(digits)) continue;
           await this.db.insert(schema.patientPhones).values({
             id: crypto.randomUUID(),
             patientId,
             phoneNumber: p.number,
             isWhatsapp: p.isWhatsapp || false,
-            updatedAt: new Date().toISOString()
+            updatedAt: now,
           });
+          if (digits) existingPhoneSet.add(digits);
         }
       }
     }
 
     // Auto enqueue and doctor register
     await this.enqueuePatient(
-      patientId, 
-      esusData.noProcedimentoInterno || 'GERAL', 
-      esusData.dtMarcacao || new Date().toISOString().split('T')[0], 
-      esusData.coSolicitacao, 
+      patientId,
+      esusData.noProcedimentoInterno || 'GERAL',
+      esusData.dtMarcacao || new Date().toISOString().split('T')[0],
+      esusData.coSolicitacao,
       esusData,
-      payload.priority || 'CONVENCIONAL'
+      payload.priority || 'CONVENCIONAL',
     );
 
-    return { patientId };
+    return { patientId, reusedExisting };
   }
 
   async autoRegisterDoctor(esusData: any) {
