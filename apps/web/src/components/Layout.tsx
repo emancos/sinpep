@@ -23,8 +23,9 @@ import {
   Calendar,
   BarChart3,
   FileSpreadsheet,
+  Search,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Breadcrumb } from './Breadcrumb';
 import { NotificationBell } from './NotificationBell';
 import { ThemeToggle } from './ThemeToggle';
@@ -33,6 +34,7 @@ import { CachedAvatar } from './CachedAvatar';
 import { useCurrentDoctor } from '../hooks/useDoctors';
 import { SwitchProfileModal } from './SwitchProfileModal';
 import { SwitchHealthCenterModal } from './SwitchHealthCenterModal';
+import { CommandPalette } from './CommandPalette';
 import { APP_VERSION } from '../config/version';
 
 export const Layout = () => {
@@ -58,6 +60,19 @@ export const Layout = () => {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isSwitchProfileOpen, setIsSwitchProfileOpen] = useState(false);
   const [isSwitchHealthCenterOpen, setIsSwitchHealthCenterOpen] = useState(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+
+  // Atalho global Ctrl+K / Cmd+K para Busca Global (Command Palette)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -358,8 +373,42 @@ export const Layout = () => {
             <Breadcrumb />
           </div>
 
-          {/* Quick Health Center Switcher in Header, ThemeToggle, NotificationBell, User profile dropdown and Logout */}
+          {/* Quick Search (Ctrl+K), Active Context Pill, ThemeToggle, NotificationBell, User profile dropdown and Logout */}
           <div className="flex items-center gap-1.5 sm:gap-2.5">
+            {/* Global Search (Ctrl+K) Trigger */}
+            <button
+              type="button"
+              onClick={() => setIsCommandPaletteOpen(true)}
+              className="h-9 px-2.5 sm:px-3 flex items-center gap-2 rounded-lg border border-white/20 hover:border-white/35 bg-white/10 hover:bg-white/15 text-white/90 hover:text-white transition-all text-xs font-medium shadow-sm cursor-pointer"
+              title="Busca Global (Ctrl+K)"
+              aria-label="Abrir Busca Global"
+            >
+              <Search className="w-3.5 h-3.5 text-blue-200 shrink-0" />
+              <span className="hidden xl:inline text-white/80">Buscar...</span>
+              <kbd className="hidden lg:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-bold bg-white/15 text-blue-100 rounded border border-white/20">
+                Ctrl+K
+              </kbd>
+            </button>
+
+            {/* Persistent Active Profile Pill (1-click switch when multiple profiles) */}
+            {activeProfile && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (availableProfiles.length > 1) setIsSwitchProfileOpen(true);
+                }}
+                className={`hidden xl:flex h-9 px-2.5 items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 text-white text-xs font-semibold shadow-sm max-w-[170px] ${
+                  availableProfiles.length > 1
+                    ? 'hover:bg-white/15 hover:border-white/30 cursor-pointer'
+                    : 'cursor-default'
+                }`}
+                title={`Perfil Ativo: ${activeProfile.name}`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span className="truncate">{activeProfile.name}</span>
+              </button>
+            )}
+
             {/* Quick Health Center Switcher */}
             {availableHealthCenters && availableHealthCenters.length > 0 && (
               <button
@@ -519,6 +568,12 @@ export const Layout = () => {
         <SwitchHealthCenterModal
           isOpen={isSwitchHealthCenterOpen}
           onClose={() => setIsSwitchHealthCenterOpen(false)}
+        />
+
+        {/* Global Command Palette (Ctrl+K) */}
+        <CommandPalette
+          isOpen={isCommandPaletteOpen}
+          onClose={() => setIsCommandPaletteOpen(false)}
         />
 
         {/* Mobile Bottom Navigation */}
