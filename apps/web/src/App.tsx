@@ -33,6 +33,7 @@ import { SocketProvider } from './contexts/SocketContext';
 import { Reports } from './pages/Reports';
 import { Reception } from './pages/Reception';
 import { WaitingList } from './pages/Reception/WaitingList';
+import { TvPanel } from './pages/Reception/TvPanel';
 import { RoomsList } from './pages/Rooms';
 import { MedicationsList } from './pages/Medications';
 import { MunicipalitiesPage } from './pages/Municipalities';
@@ -71,6 +72,11 @@ function App() {
               <Route path="/termos" element={<TermsOfUse />} />
               <Route path="/privacy" element={<PrivacyPolicy />} />
               <Route path="/privacidade" element={<PrivacyPolicy />} />
+
+              {/* Protected Fullscreen TV Panel (outside sidebar Layout) */}
+              <Route element={<ProtectedRoute />}>
+                <Route path="/reception/tv" element={<TvPanel />} />
+              </Route>
 
               {/* Protected routes wrapped in Layout */}
               <Route element={<ProtectedRoute />}>

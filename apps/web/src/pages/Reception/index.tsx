@@ -32,7 +32,10 @@ import {
   AlertCircle, 
   Layers,
   Building2,
-  Key
+  Key,
+  Search,
+  Tv,
+  UserX,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { CreatePatientModal } from './CreatePatientModal';
@@ -50,7 +53,37 @@ export const Reception: React.FC = () => {
   const [date, setDate] = useState(() => searchParams.get('date') || new Date().toISOString().split('T')[0]);
   
   const token = useAuthStore(state => state.token);
-  const cnes = '2606712'; // Fallback
+  const activeHealthCenter = useAuthStore(state => state.activeHealthCenter);
+  const cnes = activeHealthCenter?.cnes || '2606712'; // Unidade executante ativa com fallback
+
+  const [quickSearch, setQuickSearch] = useState('');
+  const [originFilter, setOriginFilter] = useState<'ALL' | 'SINPEP' | 'ESUS'>('ALL');
+  const [noShowKeys, setNoShowKeys] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(`sinpep_noshow_${searchParams.get('date') || new Date().toISOString().split('T')[0]}`);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const handleToggleNoShow = (patientKey: string, patientName: string) => {
+    setNoShowKeys((prev) => {
+      const exists = prev.includes(patientKey);
+      const next = exists ? prev.filter((k) => k !== patientKey) : [...prev, patientKey];
+      try {
+        localStorage.setItem(`sinpep_noshow_${date}`, JSON.stringify(next));
+      } catch {
+        // ignore storage quota
+      }
+      if (!exists) {
+        toast.warning(`Falta (No-Show) registrada para ${patientName}. Vaga liberada para encaixe.`);
+      } else {
+        toast.info(`Registro de falta removido para ${patientName}.`);
+      }
+      return next;
+    });
+  };
   
   const queryClient = useQueryClient();
   const { socket } = useSocket();
@@ -306,6 +339,53 @@ export const Reception: React.FC = () => {
     }
   };
 
+  // Filtro de origem (Todos | SINPeP | e-SUS) e Busca Universal de Check-in Rápido
+  const filteredScheduleEntries = useMemo(() => {
+    if (originFilter === 'ALL') return authorizedScheduleEntries;
+    return authorizedScheduleEntries
+      .map(([specialty, patients]) => {
+        const list = (patients as any[]).filter((p) =>
+          originFilter === 'SINPEP' ? p.source === 'SINPEP' : p.source !== 'SINPEP',
+        );
+        return [specialty, list] as [string, any[]];
+      })
+      .filter(([, list]) => list.length > 0);
+  }, [authorizedScheduleEntries, originFilter]);
+
+  const attendanceStats = useMemo(() => {
+    let total = 0;
+    let queued = 0;
+    authorizedScheduleEntries.forEach(([, patients]) => {
+      const list = patients as any[];
+      total += list.length;
+      queued += list.filter((p) => p.isQueued).length;
+    });
+    return { total, queued };
+  }, [authorizedScheduleEntries]);
+
+  const quickSearchMatches = useMemo(() => {
+    const q = quickSearch.trim().toLowerCase();
+    if (q.length < 2) return [];
+    const results: Array<{ patient: any; specialty: string }> = [];
+    authorizedScheduleEntries.forEach(([specialty, patients]) => {
+      (patients as any[]).forEach((p) => {
+        const name = (p.pacienteNome || '').toLowerCase();
+        const cpf = (p.pacienteNuCpf || '').replace(/\D/g, '');
+        const cns = (p.pacienteNuCns || '').replace(/\D/g, '');
+        const tokenCode = (p.confirmationToken || '').toLowerCase();
+        const qDigits = q.replace(/\D/g, '');
+        if (
+          name.includes(q) ||
+          tokenCode.includes(q) ||
+          (qDigits.length >= 3 && (cpf.includes(qDigits) || cns.includes(qDigits)))
+        ) {
+          results.push({ patient: p, specialty });
+        }
+      });
+    });
+    return results.slice(0, 8);
+  }, [quickSearch, authorizedScheduleEntries]);
+
   const handleSelectTimeSlot = (time: string) => {
     setActiveTimeSlot(time);
     const newParams = new URLSearchParams(searchParams);
@@ -397,6 +477,8 @@ export const Reception: React.FC = () => {
 
   const renderPatient = (p: any, idx: number, specialty: string) => {
     const isAttended = p.queueStatus === 'ATENDIDO';
+    const patientNoShowKey = String(p.coSolicitacao || p.confirmationToken || `${specialty}-${p.pacienteNome}`);
+    const isNoShow = noShowKeys.includes(patientNoShowKey);
     return (
       <div 
         key={p.coSolicitacao || idx} 
@@ -539,14 +621,34 @@ export const Reception: React.FC = () => {
             ) : (
               // Médicos NÃO podem adicionar pacientes à fila
               !isDoctor && (
-                <button 
-                  onClick={() => setEnqueueModalData({ patient: p, specialty })}
-                  disabled={enqueueMutation.isPending}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md transition-colors flex items-center gap-2 shadow-sm shadow-blue-500/20"
-                >
-                  <ListOrdered className="w-4 h-4" />
-                  Colocar na Fila
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {isNoShow && (
+                    <span className="px-2.5 py-1 rounded-md text-xs font-bold bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                      Faltoso (No-Show)
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleToggleNoShow(patientNoShowKey, p.pacienteNome)}
+                    className={`px-3 py-2 text-xs font-semibold rounded-md border transition-colors flex items-center gap-1.5 cursor-pointer ${
+                      isNoShow
+                        ? 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
+                        : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100 dark:bg-rose-950/30 dark:text-rose-300 dark:border-rose-800'
+                    }`}
+                    title={isNoShow ? 'Desfazer registro de falta' : 'Registrar ausência (No-Show) e sinalizar vaga para encaixe'}
+                  >
+                    <UserX className="w-3.5 h-3.5" />
+                    <span>{isNoShow ? 'Desfazer Falta' : 'Registrar Falta'}</span>
+                  </button>
+                  <button 
+                    onClick={() => setEnqueueModalData({ patient: p, specialty })}
+                    disabled={enqueueMutation.isPending}
+                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md transition-colors flex items-center gap-2 shadow-sm shadow-blue-500/20 cursor-pointer"
+                  >
+                    <ListOrdered className="w-4 h-4" />
+                    Colocar na Fila
+                  </button>
+                </div>
               )
             )
           ) : (
@@ -596,13 +698,24 @@ export const Reception: React.FC = () => {
           {/* Seletor de regra de prioridade disponível apenas para a recepção/administração */}
           {!isDoctor && <PriorityRuleSelector />}
           {!isDoctor && (
-            <button
-              onClick={() => setIsValidateTokenModalOpen(true)}
-              className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs sm:text-sm font-semibold rounded-lg transition-all flex items-center gap-1.5 shadow-sm shadow-emerald-500/20"
-            >
-              <Key className="w-4 h-4" />
-              <span>Validar Chave SINPeP</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => navigate('/reception/tv')}
+                className="px-3 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-xs sm:text-sm font-semibold rounded-lg transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+                title="Abrir Painel TV de Chamada da Sala de Espera"
+              >
+                <Tv className="w-4 h-4 text-blue-300" />
+                <span>Painel TV</span>
+              </button>
+              <button
+                onClick={() => setIsValidateTokenModalOpen(true)}
+                className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs sm:text-sm font-semibold rounded-lg transition-all flex items-center gap-1.5 shadow-sm shadow-emerald-500/20 cursor-pointer"
+              >
+                <Key className="w-4 h-4" />
+                <span>Validar Chave SINPeP</span>
+              </button>
+            </>
           )}
           <div className="flex items-center gap-2 bg-white dark:bg-slate-800 p-2 rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm">
             <Calendar className="w-5 h-5 text-slate-500 ml-1" />
@@ -632,9 +745,116 @@ export const Reception: React.FC = () => {
         </div>
       ) : schedule && (Object.keys(schedule).length > 0 || hasSingleAuthorizedProcedure) ? (
         !selectedSpecialty ? (
-          /* Visualização em grade: exibe EXCLUSIVAMENTE os procedimentos autorizados do médico (ou todos para recepção) */
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {authorizedScheduleEntries.map(([specialty, patients]: [string, any]) => {
+          <div className="space-y-5">
+            {/* Recepção 2.0: Barra de Check-in Rápido Unificado + Filtro de Origem */}
+            {!isDoctor && (
+              <div className="p-4 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-3">
+                <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
+                    <input
+                      type="text"
+                      value={quickSearch}
+                      onChange={(e) => setQuickSearch(e.target.value)}
+                      placeholder="Check-in rápido: busque por Nome, CPF, CNS ou Chave SB-XXXX em todas as agendas..."
+                      className="w-full pl-10 pr-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs sm:text-sm text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-700">
+                      {(['ALL', 'SINPEP', 'ESUS'] as const).map((orig) => (
+                        <button
+                          key={orig}
+                          type="button"
+                          onClick={() => setOriginFilter(orig)}
+                          className={`px-3 py-1 rounded-md text-xs font-bold transition cursor-pointer ${
+                            originFilter === orig
+                              ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-xs'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                        >
+                          {orig === 'ALL' ? 'Todos' : orig === 'SINPEP' ? 'SINPeP' : 'e-SUS'}
+                        </button>
+                      ))}
+                    </div>
+
+                    <span className="px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-xs font-bold text-blue-700 dark:text-blue-300">
+                      Comparecimento: {attendanceStats.queued}/{attendanceStats.total} na fila
+                    </span>
+                  </div>
+                </div>
+
+                {/* Resultados Instantâneos do Check-in Rápido */}
+                {quickSearch.trim().length >= 2 && (
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-700 space-y-2">
+                    {quickSearchMatches.length === 0 ? (
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Nenhum paciente agendado encontrado para "{quickSearch}" nesta data.
+                      </p>
+                    ) : (
+                      quickSearchMatches.map(({ patient: mp, specialty: mSpec }, i) => (
+                        <div
+                          key={`${mSpec}-${mp.coSolicitacao || i}`}
+                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold text-sm text-slate-900 dark:text-white">
+                                {mp.pacienteNome}
+                              </span>
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300">
+                                {mSpec}
+                              </span>
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                                {mp.hrMarcacao || '--:--'}
+                              </span>
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">
+                                {mp.source === 'SINPEP' ? 'SINPeP' : 'e-SUS'}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-mono mt-0.5">
+                              CPF: {mp.pacienteNuCpf || 'N/A'} • CNS: {mp.pacienteNuCns || 'N/A'}
+                              {mp.confirmationToken ? ` • Chave: ${mp.confirmationToken}` : ''}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {mp.isQueued ? (
+                              <span className="px-2.5 py-1 rounded-md text-xs font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                                Já na Fila
+                              </span>
+                            ) : mp.isRegistered ? (
+                              <button
+                                type="button"
+                                onClick={() => setEnqueueModalData({ patient: mp, specialty: mSpec })}
+                                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-md flex items-center gap-1 cursor-pointer"
+                              >
+                                <ListOrdered className="w-3.5 h-3.5" />
+                                <span>Colocar na Fila</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setCreateModalData({ patient: mp, specialty: mSpec })}
+                                className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-md flex items-center gap-1 cursor-pointer"
+                              >
+                                <UserPlus className="w-3.5 h-3.5" />
+                                <span>Criar Prontuário</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Visualização em grade: exibe EXCLUSIVAMENTE os procedimentos autorizados do médico (ou todos filtrados para recepção) */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filteredScheduleEntries.map(([specialty, patients]: [string, any]) => {
               const queuedCount = (patients as any[]).filter((p: any) => p.isQueued).length;
               const specAllocation = roomAllocationsMap[specialty.trim().toUpperCase()];
               const specMeta: SpecialtyScheduleMeta | undefined = specialtyMetaMap[specialty];
@@ -713,6 +933,7 @@ export const Reception: React.FC = () => {
                 </button>
               );
             })}
+            </div>
           </div>
         ) : (
           <div className="space-y-6">
