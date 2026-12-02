@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Body, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Query, UseGuards, Request } from '@nestjs/common';
 import { ReceptionService } from './reception.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
@@ -24,6 +24,7 @@ export class ReceptionController {
   @UseGuards(NonDoctorGuard)
   @Permissions('schedules:book')
   async enqueuePatient(
+    @Request() req: any,
     @Body('patientId') patientId: string,
     @Body('specialtyName') specialtyName: string,
     @Body('date') date: string,
@@ -31,14 +32,22 @@ export class ReceptionController {
     @Body('esusData') esusData: any,
     @Body('priority') priority?: string
   ) {
-    return this.receptionService.enqueuePatient(patientId, specialtyName, date, esusSolicitacaoId, esusData, priority);
+    return this.receptionService.enqueuePatient(
+      patientId,
+      specialtyName,
+      date,
+      esusSolicitacaoId,
+      esusData,
+      priority,
+      req?.user?.id,
+    );
   }
 
   @Post('patient-from-esus')
   @UseGuards(NonDoctorGuard)
   @Permissions('patients:write', 'schedules:book')
-  async createPatientFromEsus(@Body() payload: any) {
-    return this.receptionService.createPatientFromEsus(payload);
+  async createPatientFromEsus(@Request() req: any, @Body() payload: any) {
+    return this.receptionService.createPatientFromEsus(payload, req?.user?.id);
   }
 
   @Get('queue-settings')

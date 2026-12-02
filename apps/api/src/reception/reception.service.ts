@@ -564,10 +564,22 @@ export class ReceptionService {
     date: string,
     esusSolicitacaoId: string,
     esusData?: any,
-    priority: string = 'CONVENCIONAL'
+    priority: string = 'CONVENCIONAL',
+    actorUserId?: string,
   ) {
     if (esusData && esusData.source !== 'SINPEP') {
       await this.autoRegisterDoctor(esusData);
+      try {
+        await this.ensureCompatibleScheduleFromEsus({
+          patientId,
+          specialtyName,
+          date,
+          esusData,
+          actorUserId,
+        });
+      } catch (err) {
+        console.error('[Reception] Falha ao criar escala compatível a partir do e-SUS:', err);
+      }
     }
 
     const priorityVal = priority === 'PRIORITARIO' ? 'PRIORITARIO' : 'CONVENCIONAL';
@@ -624,7 +636,7 @@ export class ReceptionService {
   }
 
 
-  async createPatientFromEsus(payload: any) {
+  async createPatientFromEsus(payload: any, actorUserId?: string) {
     const { esusData, healthCenterId, healthAgentId, phones } = payload;
 
     const rawCpf = esusData?.pacienteNuCpf ? String(esusData.pacienteNuCpf).trim() : null;
@@ -763,9 +775,333 @@ export class ReceptionService {
       esusData.coSolicitacao,
       esusData,
       payload.priority || 'CONVENCIONAL',
+      actorUserId,
     );
 
     return { patientId, reusedExisting };
+  }
+
+  /**
+   * Garante a criação (idempotente) de uma escala compatível em "Agendas & Escalas"
+   * quando o recepcionista inicia uma nova fila de espera oriunda do e-SUS Regulação.
+   */
+  async ensureCompatibleScheduleFromEsus(params: {
+    patientId: string;
+    specialtyName: string;
+    date: string;
+    esusData: any;
+    actorUserId?: string;
+  }): Promise<{ scheduleId: string; created: boolean; slotsCount: number } | null> {
+    const { patientId, specialtyName, date, esusData, actorUserId } = params;
+    if (!esusData || esusData.source === 'SINPEP' || !date) {
+      return null;
+    }
+
+    // 1. Resolve Unidade Executante pelo CNES ou nome
+    const rawCnes = String(esusData.coCnesEstabelecimentoExecutante || '').replace(/\D/g, '');
+    let healthCenter: any = null;
+    if (rawCnes) {
+      const hcs = await this.db
+        .select()
+        .from(schema.healthCenters)
+        .where(eq(schema.healthCenters.cnes, rawCnes))
+        .limit(1);
+      healthCenter = hcs[0] || null;
+    }
+    if (!healthCenter && esusData.noEstabelecimentoExecutante) {
+      const hcs = await this.db
+        .select()
+        .from(schema.healthCenters)
+        .where(ilike(schema.healthCenters.name, `%${String(esusData.noEstabelecimentoExecutante).trim()}%`))
+        .limit(1);
+      healthCenter = hcs[0] || null;
+    }
+    if (!healthCenter) return null;
+
+    // 2. Resolve Profissional (Médico) pelo CPF ou CNS
+    const rawDocCpf = String(esusData.nuCpfProfissionalExecutante || '').trim();
+    const docCpfDigits = rawDocCpf.replace(/\D/g, '');
+    const formattedDocCpf =
+      docCpfDigits.length === 11
+        ? docCpfDigits.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')
+        : rawDocCpf;
+    const rawDocCns = String(esusData.nuCnsProfissionalExecutante || '').trim();
+
+    const docConditions = [];
+    if (rawDocCpf) docConditions.push(eq(schema.doctors.cpf, rawDocCpf));
+    if (docCpfDigits && docCpfDigits !== rawDocCpf) docConditions.push(eq(schema.doctors.cpf, docCpfDigits));
+    if (formattedDocCpf && formattedDocCpf !== rawDocCpf) docConditions.push(eq(schema.doctors.cpf, formattedDocCpf));
+    if (rawDocCns) docConditions.push(eq(schema.doctors.cns, rawDocCns));
+
+    if (docConditions.length === 0) return null;
+
+    const doctor = await this.db.query.doctors.findFirst({
+      where: docConditions.length === 1 ? docConditions[0] : or(...docConditions),
+      with: {
+        doctorSpecialties: {
+          with: { specialty: true },
+        },
+      },
+    });
+    if (!doctor) return null;
+
+    // 3. Resolve Procedimento compatível e classifica tipo da escala
+    const procSearch = String(esusData.noProcedimentoInterno || specialtyName || '').trim();
+    let procedure: any = null;
+    if (procSearch) {
+      const procs = await this.db
+        .select()
+        .from(schema.procedures)
+        .where(ilike(schema.procedures.name, `%${procSearch}%`))
+        .limit(1);
+      procedure = procs[0] || null;
+    }
+
+    const normProc = procSearch
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase();
+    const procCode = String(procedure?.code || '').replace(/\D/g, '');
+
+    let scheduleType: 'CONSULTA' | 'EXAME' | 'PROCEDIMENTO' = 'CONSULTA';
+    if (
+      procCode.startsWith('02') ||
+      ['EXAME', 'ULTRASS', 'TOMOGRAF', 'RAIO', 'ECG', 'ECOCARDIO', 'ENDOSCOP', 'MAMOGRAF'].some((k) =>
+        normProc.includes(k),
+      )
+    ) {
+      scheduleType = 'EXAME';
+    } else if (
+      procCode &&
+      !procCode.startsWith('03') &&
+      !normProc.includes('CONSULTA') &&
+      !normProc.includes('ATENDIMENTO')
+    ) {
+      scheduleType = 'PROCEDIMENTO';
+    }
+
+    // 4. Resolve CBO do profissional (ou fallback compatível)
+    const cbo =
+      (doctor as any).doctorSpecialties?.find((ds: any) => ds.specialty?.cbo)?.specialty?.cbo ||
+      '225125';
+
+    // 5. Dia da semana e janela de horário
+    const dayMap: Record<number, string> = {
+      0: 'DOMINGO',
+      1: 'SEGUNDA',
+      2: 'TERCA',
+      3: 'QUARTA',
+      4: 'QUINTA',
+      5: 'SEXTA',
+      6: 'SABADO',
+    };
+    const [y, m, d] = date.split('-').map(Number);
+    const dayOfWeek = dayMap[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] || 'SEGUNDA';
+
+    const parseValidTime = (val?: string | null): string | null => {
+      const mTime = String(val || '').trim().match(/^(\d{2}):(\d{2})$/);
+      return mTime ? `${mTime[1]}:${mTime[2]}` : null;
+    };
+
+    const currentStartTime = parseValidTime(esusData.hrMarcacao) || '07:00';
+
+    // 6. Idempotência: verifica se já existe escala compatível para esta unidade, médico, data e procedimento
+    const existingSchedules = await this.db.query.schedules.findMany({
+      where: and(
+        eq(schema.schedules.executingHealthCenterId, healthCenter.id),
+        eq(schema.schedules.doctorId, doctor.id),
+        eq(schema.schedules.startDate, date),
+        eq(schema.schedules.endDate, date),
+      ),
+    });
+
+    const compatibleExisting = existingSchedules.find((s: any) => {
+      if (procedure?.id && s.procedureId === procedure.id) return true;
+      if (!procedure?.id && s.cbo === cbo && s.scheduleType === scheduleType) return true;
+      return false;
+    });
+
+    const now = new Date().toISOString();
+    let scheduleId: string;
+    let created = false;
+    let totalCreatedSlots = 0;
+
+    if (compatibleExisting) {
+      scheduleId = compatibleExisting.id;
+
+      // Verifica se já existe slot vinculado a este paciente
+      const existingPatientSlot = await this.db.query.scheduleSlots.findFirst({
+        where: and(
+          eq(schema.scheduleSlots.scheduleId, scheduleId),
+          eq(schema.scheduleSlots.date, date),
+          eq(schema.scheduleSlots.patientId, patientId),
+        ),
+      });
+
+      if (!existingPatientSlot) {
+        // Se houver um slot pré-criado na carga inicial do lote ainda sem patientId (paciente era "Novo"), vincula-o
+        const allScheduleSlots = await this.db.query.scheduleSlots.findMany({
+          where: and(
+            eq(schema.scheduleSlots.scheduleId, scheduleId),
+            eq(schema.scheduleSlots.date, date),
+          ),
+        });
+        const unlinkedSlot =
+          allScheduleSlots.find((s: any) => !s.patientId && s.time === currentStartTime) ||
+          allScheduleSlots.find((s: any) => !s.patientId);
+
+        if (unlinkedSlot) {
+          await this.db
+            .update(schema.scheduleSlots)
+            .set({
+              patientId,
+              status: 'AGENDADO',
+              bookedByUserId: actorUserId || doctor.userId,
+              bookedAt: now,
+              updatedAt: now,
+            })
+            .where(eq(schema.scheduleSlots.id, unlinkedSlot.id));
+        } else {
+          await this.db.insert(schema.scheduleSlots).values({
+            id: crypto.randomUUID(),
+            scheduleId,
+            date,
+            time: currentStartTime,
+            slotType: 'PRIMEIRA_VEZ',
+            status: 'AGENDADO',
+            patientId,
+            bookedByUserId: actorUserId || doctor.userId,
+            bookedAt: now,
+            createdAt: now,
+            updatedAt: now,
+          });
+          totalCreatedSlots = 1;
+
+          await this.db
+            .update(schema.schedules)
+            .set({
+              firstTimeQuantity: (compatibleExisting.firstTimeQuantity || 0) + 1,
+              updatedAt: now,
+            })
+            .where(eq(schema.schedules.id, scheduleId));
+        }
+      }
+    } else {
+      // Primeiro paciente da fila: carrega TODOS os agendamentos do e-SUS desta especialidade/médico na data
+      const normalizedSpecKey = (esusData.noProcedimentoInterno || specialtyName || 'GERAL')
+        .trim()
+        .toUpperCase();
+
+      let batchAppointments: Array<{
+        patientId: string | null;
+        time: string;
+        coSolicitacao?: string;
+      }> = [];
+
+      try {
+        const groupedDaySchedule = await this.getEsusSchedule(date, rawCnes || healthCenter.cnes, false);
+        const specAppointments: any[] = groupedDaySchedule?.[normalizedSpecKey] || [];
+        const esusMatches = specAppointments.filter((item: any) => {
+          if (item.source === 'SINPEP') return false;
+          const itemDocCpf = String(item.nuCpfProfissionalExecutante || '').replace(/\D/g, '');
+          const itemDocCns = String(item.nuCnsProfissionalExecutante || '').trim();
+          if (docCpfDigits && itemDocCpf && itemDocCpf !== docCpfDigits) return false;
+          if (rawDocCns && itemDocCns && itemDocCns !== rawDocCns) return false;
+          return true;
+        });
+
+        batchAppointments = esusMatches.map((item: any) => {
+          const isCurrent =
+            (esusData.coSolicitacao && item.coSolicitacao === esusData.coSolicitacao) ||
+            (item.patientId && item.patientId === patientId);
+          return {
+            patientId: isCurrent ? patientId : (item.patientId || null),
+            time: parseValidTime(item.hrMarcacao) || currentStartTime,
+            coSolicitacao: item.coSolicitacao,
+          };
+        });
+      } catch (batchErr) {
+        console.warn('[Reception] Fallback para agendamento individual ao criar escala e-SUS:', batchErr);
+      }
+
+      // Garante que o paciente atual esteja sempre incluído no lote
+      const hasCurrentInBatch = batchAppointments.some(
+        (b) =>
+          (b.patientId && b.patientId === patientId) ||
+          (esusData.coSolicitacao && b.coSolicitacao === esusData.coSolicitacao),
+      );
+      if (!hasCurrentInBatch) {
+        batchAppointments.push({
+          patientId,
+          time: currentStartTime,
+          coSolicitacao: esusData.coSolicitacao,
+        });
+      }
+
+      batchAppointments.sort((a, b) => a.time.localeCompare(b.time));
+
+      const startTime = batchAppointments[0]?.time || currentStartTime;
+      const lastTime = batchAppointments[batchAppointments.length - 1]?.time || startTime;
+      const startHour = parseInt(startTime.split(':')[0], 10);
+      const lastHour = parseInt(lastTime.split(':')[0], 10);
+      const startMin = startTime.split(':')[1];
+      const endHour = Math.min(22, Math.max(startHour + 4, lastHour + 1));
+      const endTime = `${String(endHour).padStart(2, '0')}:${startMin}`;
+
+      scheduleId = crypto.randomUUID();
+      created = true;
+
+      await this.db.insert(schema.schedules).values({
+        id: scheduleId,
+        executingHealthCenterId: healthCenter.id,
+        scheduleType,
+        procedureId: procedure?.id || null,
+        procedureGroupId: procedure?.procedureGroupId || null,
+        doctorId: doctor.id,
+        cbo,
+        enabledProcedureIds: procedure?.id ? [procedure.id] : [],
+        startDate: date,
+        endDate: date,
+        startTime,
+        endTime,
+        daysOfWeek: [dayOfWeek],
+        firstTimeQuantity: batchAppointments.length,
+        firstTimeMinutes: 20,
+        returnQuantity: 0,
+        returnMinutes: 0,
+        regulatorReservedQuantity: 0,
+        regulatorReservedMinutes: 0,
+        autoSlotSplit: true,
+        isLocalSchedule: true,
+        isActive: true,
+        notes: `Escala criada automaticamente a partir da fila de espera do e-SUS Regulação (${procSearch || 'Atendimento'}) com ${batchAppointments.length} agendamento(s).`,
+        blockedDates: [],
+        createdByUserId: actorUserId || doctor.userId,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      const slotsToInsert = batchAppointments.map((appt) => ({
+        id: crypto.randomUUID(),
+        scheduleId,
+        date,
+        time: appt.time,
+        slotType: 'PRIMEIRA_VEZ' as const,
+        status: 'AGENDADO' as const,
+        patientId: appt.patientId,
+        bookedByUserId: actorUserId || doctor.userId,
+        bookedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      }));
+
+      if (slotsToInsert.length > 0) {
+        await this.db.insert(schema.scheduleSlots).values(slotsToInsert);
+        totalCreatedSlots = slotsToInsert.length;
+      }
+    }
+
+    return { scheduleId, created, slotsCount: totalCreatedSlots };
   }
 
   async autoRegisterDoctor(esusData: any) {

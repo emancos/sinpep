@@ -411,6 +411,204 @@ describe('ReceptionService - Interoperabilidade e-SUS Regulação e SINPeP', () 
       'ESUS-CNS-ONLY-1',
       expect.any(Object),
       'PRIORITARIO',
+      undefined,
+    );
+  });
+
+  it('deve criar automaticamente escala compatível com TODOS os agendamentos da lista do e-SUS ao enfileirar o 1º paciente', async () => {
+    const insertedValues: any[] = [];
+    mockDb.insert = jest.fn().mockReturnValue({
+      values: jest.fn().mockImplementation((vals: any) => {
+        insertedValues.push(vals);
+        return Promise.resolve(undefined);
+      }),
+    });
+
+    // Mock da lista completa de agendamentos do dia retornada do e-SUS (3 pacientes para o mesmo médico)
+    jest.spyOn(service, 'getEsusSchedule').mockResolvedValueOnce({
+      'CONSULTA EM DERMATOLOGIA': [
+        {
+          coSolicitacao: 'ESUS-1',
+          hrMarcacao: '08:00',
+          source: 'ESUS',
+          patientId: 'pat-1',
+          nuCpfProfissionalExecutante: '11122233344',
+        },
+        {
+          coSolicitacao: 'ESUS-2',
+          hrMarcacao: '08:20',
+          source: 'ESUS',
+          patientId: 'pat-2',
+          nuCpfProfissionalExecutante: '11122233344',
+        },
+        {
+          coSolicitacao: 'ESUS-3',
+          hrMarcacao: '08:40',
+          source: 'ESUS',
+          patientId: null, // Paciente ainda não cadastrado localmente
+          nuCpfProfissionalExecutante: '11122233344',
+        },
+      ],
+    });
+
+    // 1. healthCenters por CNES; 2. procedures por nome
+    mockDb.select
+      .mockReturnValueOnce({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockReturnValue({
+            limit: jest.fn().mockResolvedValue([
+              { id: 'hc-policlinica', cnes: '2606712', name: 'POLICLINICA MODELO' },
+            ]),
+          }),
+        }),
+      })
+      .mockReturnValueOnce({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockReturnValue({
+            limit: jest.fn().mockResolvedValue([
+              { id: 'proc-derm', code: '0301010072', name: 'CONSULTA EM DERMATOLOGIA', procedureGroupId: null },
+            ]),
+          }),
+        }),
+      });
+
+    mockDb.query.doctors = {
+      findFirst: jest.fn().mockResolvedValue({
+        id: 'doc-derm-1',
+        userId: 'user-doc-1',
+        doctorSpecialties: [{ specialty: { cbo: '225135', name: 'Médico dermatologista' } }],
+      }),
+    };
+    mockDb.query.schedules = {
+      findMany: jest.fn().mockResolvedValue([]),
+    };
+
+    const res = await service.ensureCompatibleScheduleFromEsus({
+      patientId: 'pat-1',
+      specialtyName: 'CONSULTA EM DERMATOLOGIA',
+      date: '2026-12-02',
+      actorUserId: 'user-recep-1',
+      esusData: {
+        coSolicitacao: 'ESUS-1',
+        source: 'ESUS',
+        coCnesEstabelecimentoExecutante: '2606712',
+        noEstabelecimentoExecutante: 'POLICLINICA MODELO',
+        nuCpfProfissionalExecutante: '11122233344',
+        noProcedimentoInterno: 'CONSULTA EM DERMATOLOGIA',
+        hrMarcacao: '08:00',
+      },
+    });
+
+    expect(res).toEqual(expect.objectContaining({ created: true, slotsCount: 3 }));
+    expect(insertedValues).toHaveLength(2);
+    // 1o insert: schedule com quantidade total dos 3 agendamentos da lista
+    expect(insertedValues[0]).toMatchObject({
+      executingHealthCenterId: 'hc-policlinica',
+      doctorId: 'doc-derm-1',
+      procedureId: 'proc-derm',
+      scheduleType: 'CONSULTA',
+      cbo: '225135',
+      startDate: '2026-12-02',
+      endDate: '2026-12-02',
+      startTime: '08:00',
+      endTime: '12:00',
+      daysOfWeek: ['QUARTA'],
+      firstTimeQuantity: 3,
+      isLocalSchedule: true,
+      isActive: true,
+      createdByUserId: 'user-recep-1',
+    });
+    // 2o insert: lote com todos os 3 slots agendados
+    expect(insertedValues[1]).toHaveLength(3);
+    expect(insertedValues[1]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ time: '08:00', status: 'AGENDADO', patientId: 'pat-1' }),
+        expect.objectContaining({ time: '08:20', status: 'AGENDADO', patientId: 'pat-2' }),
+        expect.objectContaining({ time: '08:40', status: 'AGENDADO', patientId: null }),
+      ]),
+    );
+  });
+
+  it('deve vincular o paciente recém-cadastrado ao slot pré-criado sem duplicar a escala ou inflar a quantidade', async () => {
+    const insertedValues: any[] = [];
+    const updatedValues: any[] = [];
+
+    mockDb.insert = jest.fn().mockReturnValue({
+      values: jest.fn().mockImplementation((vals: any) => {
+        insertedValues.push(vals);
+        return Promise.resolve(undefined);
+      }),
+    });
+    mockDb.update = jest.fn().mockReturnValue({
+      set: jest.fn().mockImplementation((vals: any) => {
+        updatedValues.push(vals);
+        return { where: jest.fn().mockResolvedValue(undefined) };
+      }),
+    });
+
+    mockDb.select
+      .mockReturnValueOnce({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockReturnValue({
+            limit: jest.fn().mockResolvedValue([
+              { id: 'hc-policlinica', cnes: '2606712', name: 'POLICLINICA MODELO' },
+            ]),
+          }),
+        }),
+      })
+      .mockReturnValueOnce({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockReturnValue({
+            limit: jest.fn().mockResolvedValue([
+              { id: 'proc-derm', code: '0301010072', name: 'CONSULTA EM DERMATOLOGIA', procedureGroupId: null },
+            ]),
+          }),
+        }),
+      });
+
+    mockDb.query.doctors = {
+      findFirst: jest.fn().mockResolvedValue({
+        id: 'doc-derm-1',
+        userId: 'user-doc-1',
+        doctorSpecialties: [{ specialty: { cbo: '225135' } }],
+      }),
+    };
+    mockDb.query.schedules = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'sch-existente-1',
+          executingHealthCenterId: 'hc-policlinica',
+          doctorId: 'doc-derm-1',
+          procedureId: 'proc-derm',
+          firstTimeQuantity: 3,
+        },
+      ]),
+    };
+    mockDb.query.scheduleSlots.findFirst = jest.fn().mockResolvedValue(null);
+    mockDb.query.scheduleSlots.findMany = jest.fn().mockResolvedValue([
+      { id: 'slot-1', time: '08:00', patientId: 'pat-1' },
+      { id: 'slot-2', time: '08:20', patientId: 'pat-2' },
+      { id: 'slot-3', time: '08:40', patientId: null }, // slot pré-criado aguardando vínculo
+    ]);
+
+    const res = await service.ensureCompatibleScheduleFromEsus({
+      patientId: 'pat-3',
+      specialtyName: 'CONSULTA EM DERMATOLOGIA',
+      date: '2026-12-02',
+      actorUserId: 'user-recep-1',
+      esusData: {
+        source: 'ESUS',
+        coCnesEstabelecimentoExecutante: '2606712',
+        nuCpfProfissionalExecutante: '11122233344',
+        noProcedimentoInterno: 'CONSULTA EM DERMATOLOGIA',
+        hrMarcacao: '08:40',
+      },
+    });
+
+    expect(res).toEqual({ scheduleId: 'sch-existente-1', created: false, slotsCount: 0 });
+    expect(insertedValues).toHaveLength(0);
+    expect(updatedValues).toContainEqual(
+      expect.objectContaining({ patientId: 'pat-3', status: 'AGENDADO' }),
     );
   });
 });

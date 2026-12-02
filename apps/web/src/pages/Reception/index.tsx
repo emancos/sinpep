@@ -471,6 +471,7 @@ export const Reception: React.FC = () => {
       toast.success('Paciente adicionado à fila!');
       setEnqueueModalData(null);
       queryClient.invalidateQueries({ queryKey: ['reception-schedule'] });
+      queryClient.invalidateQueries({ queryKey: ['schedules'] });
     },
     onError: () => toast.error('Erro ao adicionar paciente à fila.')
   });
