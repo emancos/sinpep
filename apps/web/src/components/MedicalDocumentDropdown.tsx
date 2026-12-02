@@ -1,10 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { FileText, ChevronDown, Printer, Activity, Clock, ClipboardList } from 'lucide-react';
+import { FileText, ChevronDown, Printer, Activity, Clock, ClipboardList, FileCheck2 } from 'lucide-react';
 
 export interface MedicalDocumentDropdownProps {
   onSelectPrescription: () => void;
   onSelectCertificate: () => void;
   onSelectAttendanceDeclaration: () => void;
+  onSelectMedicalReport?: () => void;
   onSelectApacReport?: () => void;
   buttonClassName?: string;
   label?: string;
@@ -15,6 +16,7 @@ export const MedicalDocumentDropdown: React.FC<MedicalDocumentDropdownProps> = (
   onSelectPrescription,
   onSelectCertificate,
   onSelectAttendanceDeclaration,
+  onSelectMedicalReport,
   onSelectApacReport,
   buttonClassName,
   label = 'Emitir Documentos',
@@ -118,6 +120,25 @@ export const MedicalDocumentDropdown: React.FC<MedicalDocumentDropdownProps> = (
               <div className="text-[10px] text-slate-500 dark:text-slate-400">Comprovação de presença/horário</div>
             </div>
           </button>
+
+          {onSelectMedicalReport && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                onSelectMedicalReport();
+              }}
+              className="w-full text-left px-3 py-2 text-xs flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors cursor-pointer group border-t border-slate-100 dark:border-slate-700/60"
+            >
+              <div className="w-6 h-6 rounded flex items-center justify-center bg-teal-50 dark:bg-teal-900/30 text-teal-600 dark:text-teal-400 group-hover:scale-105 transition-transform">
+                <FileCheck2 className="w-3.5 h-3.5" />
+              </div>
+              <div>
+                <div className="font-semibold text-slate-900 dark:text-white leading-tight">Relatório Médico</div>
+                <div className="text-[10px] text-slate-500 dark:text-slate-400">Aposentadoria, perícia e fins clínicos</div>
+              </div>
+            </button>
+          )}
 
           {onSelectApacReport && (
             <button
