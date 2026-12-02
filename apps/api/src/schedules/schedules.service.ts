@@ -973,30 +973,49 @@ export class SchedulesService {
       activeOnly?: string;
     },
   ) {
-    const isCoordinator = user.activeProfileName === 'Coordenador de Unidade';
-    const isAdmin = user.activeProfileName === 'Administrador' || user.permissions.includes('admin:access');
-
-    // Se for Coordenador, restringe estritamente à sua unidade executante
-    const effectiveHealthCenterId = isCoordinator
-      ? user.healthCenterId || query?.healthCenterId
-      : query?.healthCenterId;
+    const profileLower = (user.activeProfileName || '').toLowerCase();
+    const isAdmin = profileLower.includes('administrador') || user.permissions.includes('admin:access');
+    const isCoordinator = !isAdmin && user.activeProfileName === 'Coordenador de Unidade';
+    const isReceptionist = !isAdmin && profileLower.includes('recep');
+    const isSolicitor = !isAdmin && profileLower.includes('solicitante');
+    const isDoctor = !isAdmin && (profileLower.includes('médico') || profileLower.includes('medico'));
 
     const conditions = [];
 
-    if (effectiveHealthCenterId) {
-      conditions.push(eq(schema.schedules.executingHealthCenterId, effectiveHealthCenterId));
+    // 1. Coordenador ou Recepcionista: restringe estritamente à sua unidade executante
+    if (isCoordinator || isReceptionist) {
+      const unitId = user.healthCenterId;
+      if (!unitId) {
+        return [];
+      }
+      conditions.push(eq(schema.schedules.executingHealthCenterId, unitId));
+    } else if (query?.healthCenterId) {
+      conditions.push(eq(schema.schedules.executingHealthCenterId, query.healthCenterId));
+    }
+
+    // 2. Médico: restringe estritamente às suas próprias escalas
+    if (isDoctor) {
+      const doctor = await this.db.query.doctors.findFirst({
+        where: eq(schema.doctors.userId, user.id),
+      });
+      if (!doctor) {
+        return [];
+      }
+      conditions.push(eq(schema.schedules.doctorId, doctor.id));
+    } else if (query?.doctorId) {
+      conditions.push(eq(schema.schedules.doctorId, query.doctorId));
+    }
+
+    // 3. Solicitante: exibe apenas agendas marcadas como visíveis (ativas e não-locais)
+    if (isSolicitor) {
+      conditions.push(eq(schema.schedules.isActive, true));
+      conditions.push(eq(schema.schedules.isLocalSchedule, false));
+    } else if (query?.activeOnly === 'true') {
+      conditions.push(eq(schema.schedules.isActive, true));
     }
 
     if (query?.procedureId) {
       conditions.push(eq(schema.schedules.procedureId, query.procedureId));
-    }
-
-    if (query?.doctorId) {
-      conditions.push(eq(schema.schedules.doctorId, query.doctorId));
-    }
-
-    if (query?.activeOnly === 'true') {
-      conditions.push(eq(schema.schedules.isActive, true));
     }
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
@@ -1070,9 +1089,28 @@ export class SchedulesService {
       throw new NotFoundException('Agenda não encontrada.');
     }
 
-    const isCoordinator = user.activeProfileName === 'Coordenador de Unidade';
-    if (isCoordinator && user.healthCenterId && schedule.executingHealthCenterId !== user.healthCenterId) {
+    const profileLower = (user.activeProfileName || '').toLowerCase();
+    const isAdmin = profileLower.includes('administrador') || user.permissions.includes('admin:access');
+    const isCoordinator = !isAdmin && user.activeProfileName === 'Coordenador de Unidade';
+    const isReceptionist = !isAdmin && profileLower.includes('recep');
+    const isSolicitor = !isAdmin && profileLower.includes('solicitante');
+    const isDoctor = !isAdmin && (profileLower.includes('médico') || profileLower.includes('medico'));
+
+    if ((isCoordinator || isReceptionist) && (!user.healthCenterId || schedule.executingHealthCenterId !== user.healthCenterId)) {
       throw new ForbiddenException('Acesso negado às agendas de outra unidade de saúde.');
+    }
+
+    if (isDoctor) {
+      const doctor = await this.db.query.doctors.findFirst({
+        where: eq(schema.doctors.userId, user.id),
+      });
+      if (!doctor || schedule.doctorId !== doctor.id) {
+        throw new ForbiddenException('Você só tem permissão para visualizar suas próprias escalas.');
+      }
+    }
+
+    if (isSolicitor && (!schedule.isActive || schedule.isLocalSchedule)) {
+      throw new ForbiddenException('Esta agenda não está visível para o perfil solicitante.');
     }
 
     return schedule;

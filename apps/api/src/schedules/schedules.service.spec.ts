@@ -527,4 +527,98 @@ describe('SchedulesService - getDependencies and Quotas', () => {
       }),
     );
   });
+
+  describe('Visibilidade por Perfil em findAll e findOne', () => {
+    it('Solicitante deve visualizar apenas agendas visíveis (isActive=true e isLocalSchedule=false) e ser bloqueado em findOne para agendas locais/inativas', async () => {
+      const solicitorUser: any = {
+        id: 'u-sol',
+        name: 'Solicitante UBS',
+        activeProfileName: 'Solicitante (UBS)',
+        healthCenterId: 'ubs-1',
+        permissions: ['schedules:read'],
+      };
+
+      mockDb.query.schedules = {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'sch-local',
+          executingHealthCenterId: 'policlinica-1',
+          doctorId: 'doc-1',
+          isActive: true,
+          isLocalSchedule: true,
+        }),
+      };
+
+      await service.findAll(solicitorUser);
+      expect(mockDb.query.schedules.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.anything() }),
+      );
+
+      await expect(service.findOne('sch-local', solicitorUser)).rejects.toThrow(
+        'Esta agenda não está visível para o perfil solicitante.',
+      );
+    });
+
+    it('Médico deve visualizar apenas suas próprias escalas e ser bloqueado ao tentar abrir escala de outro médico', async () => {
+      const doctorUser: any = {
+        id: 'u-doc-1',
+        name: 'Dr. Teste',
+        activeProfileName: 'Médico',
+        healthCenterId: 'policlinica-1',
+        permissions: ['schedules:read'],
+      };
+
+      mockDb.query.doctors.findFirst.mockResolvedValue({ id: 'doc-1', userId: 'u-doc-1' });
+      mockDb.query.schedules = {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'sch-outro-medico',
+          executingHealthCenterId: 'policlinica-1',
+          doctorId: 'doc-2',
+          isActive: true,
+          isLocalSchedule: false,
+        }),
+      };
+
+      await service.findAll(doctorUser);
+      expect(mockDb.query.doctors.findFirst).toHaveBeenCalled();
+      expect(mockDb.query.schedules.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.anything() }),
+      );
+
+      await expect(service.findOne('sch-outro-medico', doctorUser)).rejects.toThrow(
+        'Você só tem permissão para visualizar suas próprias escalas.',
+      );
+    });
+
+    it('Recepcionista deve visualizar apenas escalas da sua unidade e ser bloqueada em outra unidade', async () => {
+      const receptionistUser: any = {
+        id: 'u-rec-1',
+        name: 'Recepcionista Unidade A',
+        activeProfileName: 'Recepcionista',
+        healthCenterId: 'unidade-a',
+        permissions: ['schedules:read'],
+      };
+
+      mockDb.query.schedules = {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'sch-unidade-b',
+          executingHealthCenterId: 'unidade-b',
+          doctorId: 'doc-1',
+          isActive: true,
+          isLocalSchedule: false,
+        }),
+      };
+
+      await service.findAll(receptionistUser);
+      expect(mockDb.query.schedules.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.anything() }),
+      );
+
+      await expect(service.findOne('sch-unidade-b', receptionistUser)).rejects.toThrow(
+        'Acesso negado às agendas de outra unidade de saúde.',
+      );
+    });
+  });
 });
