@@ -41,6 +41,7 @@ export class DatabaseMigrationService implements OnModuleInit {
         ALTER TABLE procedures ADD COLUMN IF NOT EXISTS release_schedule_auto_days INTEGER NOT NULL DEFAULT 15;
 
         ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE medical_records ADD COLUMN IF NOT EXISTS return_priority TEXT;
       `);
 
       await this.db.execute(sql`

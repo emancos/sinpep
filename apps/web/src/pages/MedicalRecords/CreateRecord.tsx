@@ -12,8 +12,11 @@ import imageCompression from 'browser-image-compression';
 import { MedicationSelect } from './MedicationSelect';
 import { PrescriptionPrintModal } from '../../components/PrescriptionPrintModal';
 import { MedicalCertificateModal } from '../../components/MedicalCertificateModal';
+import { MedicalReportModal } from '../../components/MedicalReportModal';
 import { ApacReportModal } from '../../components/ApacReportModal';
 import { MedicalDocumentDropdown } from '../../components/MedicalDocumentDropdown';
+import { StickyClinicalHeader } from './StickyClinicalHeader';
+import { ClinicalHistoryDrawer } from './ClinicalHistoryDrawer';
 import { resolveExecutingUnit } from '../../utils/executingUnit';
 
 export const CreateRecord: React.FC = () => {
@@ -46,7 +49,10 @@ export const CreateRecord: React.FC = () => {
   const [isAnamnesisEditing, setIsAnamnesisEditing] = useState(false);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [isCertificateModalOpen, setIsCertificateModalOpen] = useState(false);
+  const [isMedicalReportModalOpen, setIsMedicalReportModalOpen] = useState(false);
   const [isApacModalOpen, setIsApacModalOpen] = useState(false);
+  const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState(false);
+  const [lastDraftSavedAt, setLastDraftSavedAt] = useState<string | null>(null);
   const [certificateDocType, setCertificateDocType] = useState<'atestado' | 'declaracao'>('atestado');
 
   const [observation, setObservation] = useState('');
@@ -97,6 +103,7 @@ export const CreateRecord: React.FC = () => {
   const [hasReturn, setHasReturn] = useState(false);
   const [returnValue, setReturnValue] = useState('');
   const [returnUnit, setReturnUnit] = useState('DIAS');
+  const [returnPriority, setReturnPriority] = useState<'ELETIVO' | 'PRIORITARIO' | 'URGENCIA'>('ELETIVO');
   
   const [medications, setMedications] = useState<{name: string, dosage: string}[]>([]);
   const [requestedExams, setRequestedExams] = useState<string[]>([]);
@@ -327,6 +334,7 @@ export const CreateRecord: React.FC = () => {
     if (hasReturn && returnValue) {
       formData.append('returnRequestedValue', returnValue);
       formData.append('returnRequestedUnit', returnUnit);
+      formData.append('returnPriority', returnPriority);
     }
     formData.append('isOci', isOci.toString());
 
@@ -361,6 +369,11 @@ export const CreateRecord: React.FC = () => {
       formData 
     }, {
       onSuccess: () => {
+        try {
+          localStorage.removeItem(`sinpep_record_draft_${patientId}`);
+        } catch {
+          // ignore
+        }
         toast.success('Atendimento salvo com sucesso!');
         navigate(`/medical-records/${patientId}`);
       },
@@ -368,6 +381,92 @@ export const CreateRecord: React.FC = () => {
         toast.error(err.response?.data?.message || 'Erro ao salvar atendimento');
       }
     });
+  };
+
+  // Auto-save de rascunho local (previne perda de evolução clínica)
+  const draftStorageKey = patientId ? `sinpep_record_draft_${patientId}` : null;
+
+  React.useEffect(() => {
+    if (!draftStorageKey) return;
+    try {
+      const raw = localStorage.getItem(draftStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed.observation) setObservation(parsed.observation);
+        if (Array.isArray(parsed.selectedCids)) setSelectedCids(parsed.selectedCids);
+        if (Array.isArray(parsed.medications)) setMedications(parsed.medications);
+        if (Array.isArray(parsed.requestedExams)) setRequestedExams(parsed.requestedExams);
+        if (parsed.medicationsJustification) setMedicationsJustification(parsed.medicationsJustification);
+        if (parsed.examsJustification) setExamsJustification(parsed.examsJustification);
+        if (parsed.savedAt) setLastDraftSavedAt(parsed.savedAt);
+        toast.info('Rascunho anterior deste atendimento foi restaurado automaticamente.');
+      }
+    } catch {
+      // ignore corrupted draft
+    }
+  }, [draftStorageKey]);
+
+  React.useEffect(() => {
+    if (!draftStorageKey) return;
+    const hasContent =
+      observation.trim().length > 0 ||
+      selectedCids.length > 0 ||
+      medications.length > 0 ||
+      requestedExams.length > 0;
+    if (!hasContent) return;
+
+    const timer = setTimeout(() => {
+      try {
+        const savedAt = new Date().toLocaleTimeString('pt-BR', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        });
+        localStorage.setItem(
+          draftStorageKey,
+          JSON.stringify({
+            observation,
+            selectedCids,
+            medications,
+            requestedExams,
+            medicationsJustification,
+            examsJustification,
+            savedAt,
+          }),
+        );
+        setLastDraftSavedAt(savedAt);
+      } catch {
+        // ignore storage quota
+      }
+    }, 1500);
+
+    return () => clearTimeout(timer);
+  }, [
+    draftStorageKey,
+    observation,
+    selectedCids,
+    medications,
+    requestedExams,
+    medicationsJustification,
+    examsJustification,
+  ]);
+
+  const handleClearDraft = () => {
+    if (draftStorageKey) {
+      try {
+        localStorage.removeItem(draftStorageKey);
+      } catch {
+        // ignore
+      }
+    }
+    setLastDraftSavedAt(null);
+    toast.info('Rascunho local removido.');
+  };
+
+  const handleRepeatPrescription = (meds: { name: string; dosage: string }[]) => {
+    setMedications((prev) => [...prev, ...meds]);
+    setIsHistoryDrawerOpen(false);
+    toast.success(`${meds.length} medicamento(s) copiado(s) para a prescrição atual!`);
   };
 
   if (!patient) {
@@ -380,6 +479,21 @@ export const CreateRecord: React.FC = () => {
 
   return (
     <div className="container mx-auto p-4 md:p-6 lg:p-8 max-w-5xl">
+      {/* Barra Fixa de Segurança do Paciente + Auto-Save + Histórico Lateral */}
+      <StickyClinicalHeader
+        patient={patient}
+        anamnesis={anamnesis}
+        lastSavedAt={lastDraftSavedAt}
+        onClearDraft={handleClearDraft}
+        onToggleHistory={() => setIsHistoryDrawerOpen(true)}
+      />
+
+      <ClinicalHistoryDrawer
+        isOpen={isHistoryDrawerOpen}
+        onClose={() => setIsHistoryDrawerOpen(false)}
+        patientId={patientId!}
+        onRepeatPrescription={handleRepeatPrescription}
+      />
       
       {/* Header */}
       <div className="mb-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
@@ -1049,13 +1163,30 @@ export const CreateRecord: React.FC = () => {
                     </label>
                   </div>
                   {hasReturn && (
-                    <div className="flex gap-2">
-                      <input type="number" value={returnValue} onChange={e => setReturnValue(e.target.value)} className="w-1/2 px-4 py-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white" placeholder="Ex: 15" />
-                      <select value={returnUnit} onChange={e => setReturnUnit(e.target.value)} className="w-1/2 px-4 py-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white">
-                        <option value="DIAS">Dias</option>
-                        <option value="MESES">Meses</option>
-                        <option value="ANOS">Anos</option>
-                      </select>
+                    <div className="space-y-3">
+                      <div className="flex gap-2">
+                        <input type="number" value={returnValue} onChange={e => setReturnValue(e.target.value)} className="w-1/2 px-4 py-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white" placeholder="Ex: 15" />
+                        <select value={returnUnit} onChange={e => setReturnUnit(e.target.value)} className="w-1/2 px-4 py-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white">
+                          <option value="DIAS">Dias</option>
+                          <option value="MESES">Meses</option>
+                          <option value="ANOS">Anos</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="returnPriority" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                          Classificação de Prioridade do Retorno <span className="text-red-500">*</span>
+                        </label>
+                        <select
+                          id="returnPriority"
+                          value={returnPriority}
+                          onChange={(e) => setReturnPriority(e.target.value as 'ELETIVO' | 'PRIORITARIO' | 'URGENCIA')}
+                          className="w-full px-3.5 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm font-medium"
+                        >
+                          <option value="ELETIVO">Eletivo (Rotina)</option>
+                          <option value="PRIORITARIO">Prioritário</option>
+                          <option value="URGENCIA">Urgência</option>
+                        </select>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1147,9 +1278,22 @@ export const CreateRecord: React.FC = () => {
                   </div>
                   <div>
                     <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Retorno Agendado</h4>
-                    <p className="text-sm font-medium text-slate-800 dark:text-slate-200 p-2 bg-slate-50 dark:bg-slate-900/50 rounded-md">
-                      {hasReturn ? `${returnValue} ${returnUnit}` : 'Nenhum retorno agendado'}
-                    </p>
+                    <div className="text-sm font-medium text-slate-800 dark:text-slate-200 p-2 bg-slate-50 dark:bg-slate-900/50 rounded-md flex flex-wrap items-center gap-2">
+                      <span>{hasReturn ? `${returnValue} ${returnUnit}` : 'Nenhum retorno agendado'}</span>
+                      {hasReturn && (
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            returnPriority === 'URGENCIA'
+                              ? 'bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300'
+                              : returnPriority === 'PRIORITARIO'
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                              : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                          }`}
+                        >
+                          {returnPriority === 'URGENCIA' ? 'Urgência' : returnPriority === 'PRIORITARIO' ? 'Prioritário' : 'Eletivo'}
+                        </span>
+                      )}
+                    </div>
                     {isOci && (
                       <p className="mt-3 text-sm font-bold text-orange-600 bg-orange-50 dark:bg-orange-900/30 dark:text-orange-400 p-2 rounded-md">Atendimento OCI</p>
                     )}
@@ -1234,6 +1378,7 @@ export const CreateRecord: React.FC = () => {
                     setCertificateDocType('declaracao');
                     setIsCertificateModalOpen(true);
                   }}
+                  onSelectMedicalReport={() => setIsMedicalReportModalOpen(true)}
                   onSelectApacReport={() => setIsApacModalOpen(true)}
                 />
                 <button 
@@ -1290,6 +1435,27 @@ export const CreateRecord: React.FC = () => {
             executingUnitName: executingUnit.name,
             executingUnitCnes: executingUnit.cnes,
             doctor: currentDoctor
+          }}
+        />
+      )}
+
+      {isMedicalReportModalOpen && (
+        <MedicalReportModal
+          isOpen={isMedicalReportModalOpen}
+          onClose={() => setIsMedicalReportModalOpen(false)}
+          patient={patient}
+          currentDoctor={currentDoctor}
+          executingUnit={executingUnit}
+          record={{
+            observation,
+            cid10: selectedCids[0]?.split(' - ')[0],
+            cid10Secondary: selectedCids[1]?.split(' - ')[0],
+            cid10AssociatedCauses: selectedCids[2]?.split(' - ')[0],
+            selectedCids,
+            medications: medications.filter(m => m.name.trim()),
+            executingUnitName: executingUnit.name,
+            executingUnitCnes: executingUnit.cnes,
+            doctor: currentDoctor,
           }}
         />
       )}

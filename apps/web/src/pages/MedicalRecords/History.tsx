@@ -13,6 +13,7 @@ import { AuthThumbnail } from '../../components/AuthThumbnail';
 import { FileDown } from 'lucide-react';
 import { PrescriptionPrintModal } from '../../components/PrescriptionPrintModal';
 import { MedicalCertificateModal } from '../../components/MedicalCertificateModal';
+import { MedicalReportModal } from '../../components/MedicalReportModal';
 import { ApacReportModal } from '../../components/ApacReportModal';
 import { MedicalDocumentDropdown } from '../../components/MedicalDocumentDropdown';
 import { formatDateTimeBR } from '../../utils/brazilianFormatters';
@@ -33,6 +34,7 @@ export const MedicalHistory: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [recordForPrint, setRecordForPrint] = useState<MedicalRecord | null>(null);
   const [recordForCertificate, setRecordForCertificate] = useState<MedicalRecord | null>(null);
+  const [recordForMedicalReport, setRecordForMedicalReport] = useState<MedicalRecord | null>(null);
   const [recordForApac, setRecordForApac] = useState<MedicalRecord | null>(null);
   const [certificateModalDocType, setCertificateModalDocType] = useState<'atestado' | 'declaracao'>('atestado');
 
@@ -255,6 +257,7 @@ export const MedicalHistory: React.FC = () => {
                             setCertificateModalDocType('declaracao');
                             setRecordForCertificate(record);
                           }}
+                          onSelectMedicalReport={() => setRecordForMedicalReport(record)}
                           onSelectApacReport={() => setRecordForApac(record)}
                         />
                       </div>
@@ -347,11 +350,28 @@ export const MedicalHistory: React.FC = () => {
                           )}
 
                         {record.returnRequestedValue && (
-                          <div className="flex items-center gap-2 text-orange-600 dark:text-orange-400 bg-orange-50 dark:bg-orange-500/10 p-3 rounded-md border border-orange-200 dark:border-orange-500/20">
+                          <div className="flex flex-wrap items-center gap-2 text-orange-600 dark:text-orange-400 bg-orange-50 dark:bg-orange-500/10 p-3 rounded-md border border-orange-200 dark:border-orange-500/20">
                             <Clock className="w-5 h-5" />
                             <span className="font-medium">
                               Retorno Solicitado: {record.returnRequestedValue} {record.returnRequestedUnit?.toLowerCase() || 'dias'}
                             </span>
+                            {record.returnPriority && (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                  record.returnPriority === 'URGENCIA'
+                                    ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                                    : record.returnPriority === 'PRIORITARIO'
+                                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                                    : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                }`}
+                              >
+                                {record.returnPriority === 'URGENCIA'
+                                  ? 'Urgência'
+                                  : record.returnPriority === 'PRIORITARIO'
+                                  ? 'Prioritário'
+                                  : 'Eletivo'}
+                              </span>
+                            )}
                           </div>
                         )}
                       </div>
@@ -424,6 +444,19 @@ export const MedicalHistory: React.FC = () => {
           executingUnit={{
             name: recordForCertificate.executingUnitName,
             cnes: recordForCertificate.executingUnitCnes
+          }}
+        />
+      )}
+
+      {recordForMedicalReport && (
+        <MedicalReportModal
+          isOpen={!!recordForMedicalReport}
+          onClose={() => setRecordForMedicalReport(null)}
+          patient={patient}
+          record={recordForMedicalReport}
+          executingUnit={{
+            name: recordForMedicalReport.executingUnitName,
+            cnes: recordForMedicalReport.executingUnitCnes,
           }}
         />
       )}

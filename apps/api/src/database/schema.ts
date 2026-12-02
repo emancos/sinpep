@@ -707,6 +707,7 @@ export const medicalRecords = pgTable("medical_records", {
   
   returnRequestedValue: integer("return_requested_value"),
   returnRequestedUnit: text("return_requested_unit"),
+  returnPriority: text("return_priority"),
   
   isOci: boolean("is_oci").default(false).notNull(),
   

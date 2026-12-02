@@ -23,6 +23,7 @@ export interface MedicalRecord {
   cid10AssociatedCauses?: string;
   returnRequestedValue?: number;
   returnRequestedUnit?: string;
+  returnPriority?: 'ELETIVO' | 'PRIORITARIO' | 'URGENCIA' | null;
   isActive?: boolean;
   medications: any[];
   medicationsJustification?: string;

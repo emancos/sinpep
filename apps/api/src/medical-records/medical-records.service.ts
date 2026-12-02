@@ -168,6 +168,22 @@ export class MedicalRecordsService {
       }
     }
 
+    const allowedReturnPriorities = ['ELETIVO', 'PRIORITARIO', 'URGENCIA'];
+    let returnPriority: string | null = null;
+    if (data.returnRequestedValue) {
+      if (data.returnPriority) {
+        const normalizedPriority = String(data.returnPriority).trim().toUpperCase();
+        if (!allowedReturnPriorities.includes(normalizedPriority)) {
+          throw new BadRequestException(
+            `Prioridade de retorno inválida. Valores permitidos: ${allowedReturnPriorities.join(', ')}.`,
+          );
+        }
+        returnPriority = normalizedPriority;
+      } else {
+        returnPriority = 'ELETIVO';
+      }
+    }
+
     await this.db.insert(schema.medicalRecords).values({
       id: recordId,
       patientId,
@@ -178,6 +194,7 @@ export class MedicalRecordsService {
       cid10AssociatedCauses: data.cid10AssociatedCauses || null,
       returnRequestedValue: data.returnRequestedValue ? Number(data.returnRequestedValue) : null,
       returnRequestedUnit: data.returnRequestedUnit || null,
+      returnPriority,
       isOci: String(data.isOci) === 'true',
       medicationsJustification: data.medicationsJustification || null,
       examsJustification: data.examsJustification || null,

@@ -104,4 +104,58 @@ describe('MedicalRecordsService', () => {
 
     await expect(service.findOne('rec-1', 'pat-outro')).rejects.toThrow(NotFoundException);
   });
+
+  it('deve persistir returnPriority válida (URGENCIA) quando retorno for solicitado', async () => {
+    const insertValuesSpy = jest.fn().mockResolvedValue(undefined);
+    mockDb.insert.mockReturnValueOnce({ values: insertValuesSpy });
+    mockDb.query.patients.findFirst.mockResolvedValueOnce({ id: 'pat-1', name: 'PACIENTE MODELO' });
+    mockDb.query.medicalRecords.findFirst.mockResolvedValueOnce({
+      id: 'rec-ret',
+      patientId: 'pat-1',
+      returnRequestedValue: 15,
+      returnRequestedUnit: 'DIAS',
+      returnPriority: 'URGENCIA',
+    });
+
+    const result = await service.create(
+      'pat-1',
+      'doc-1',
+      {
+        clinicalDataReviewed: 'true',
+        observation: 'Retorno urgente para reavaliação.',
+        returnRequestedValue: '15',
+        returnRequestedUnit: 'DIAS',
+        returnPriority: 'URGENCIA',
+      },
+      [],
+    );
+
+    expect(insertValuesSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        returnRequestedValue: 15,
+        returnRequestedUnit: 'DIAS',
+        returnPriority: 'URGENCIA',
+      }),
+    );
+    expect(result.returnPriority).toBe('URGENCIA');
+  });
+
+  it('deve rejeitar returnPriority inválida com BadRequestException', async () => {
+    mockDb.query.patients.findFirst.mockResolvedValueOnce({ id: 'pat-1', name: 'PACIENTE MODELO' });
+
+    await expect(
+      service.create(
+        'pat-1',
+        'doc-1',
+        {
+          clinicalDataReviewed: 'true',
+          observation: 'Teste prioridade inválida',
+          returnRequestedValue: '30',
+          returnRequestedUnit: 'DIAS',
+          returnPriority: 'INVALIDA',
+        },
+        [],
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
 });
