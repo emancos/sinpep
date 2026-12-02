@@ -15,6 +15,7 @@ import type { DashboardSummaryResponse } from '../../../hooks/useDashboard';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { formatDateBR } from '../../../utils/brazilianFormatters';
 import { getRegulationPriorityLabel } from '../../../utils/regulationStatus';
+import { DemandSupplyWidget } from './DemandSupplyWidget';
 
 interface RegulatorDashboardProps {
   summary?: DashboardSummaryResponse;
@@ -293,6 +294,11 @@ export const RegulatorDashboard: React.FC<RegulatorDashboardProps> = ({ summary,
           </div>
         </div>
       </div>
+      {/* Mapa de Gargalos: Demanda vs. Ação de Oferta */}
+      <DemandSupplyWidget
+        topSpecialties={(charts as any).topSpecialties || []}
+        isLoading={isLoading}
+      />
     </div>
   );
 };
