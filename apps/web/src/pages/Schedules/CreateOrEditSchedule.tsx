@@ -90,7 +90,13 @@ export const CreateOrEditSchedule: React.FC = () => {
   }, [isCoordinator, user?.healthCenterId, healthCenterId]);
 
   // Consulta das dependências reativas dos 4 selects
-  const { data: deps, isLoading: isLoadingDeps } = useScheduleDependencies({
+  const {
+    data: deps,
+    isLoading: isLoadingDeps,
+    isFetching: isFetchingDeps,
+    isError: isDepsError,
+    refetch: refetchDeps,
+  } = useScheduleDependencies({
     healthCenterId: healthCenterId || undefined,
     procedureId: procedureId || undefined,
     procedureGroupId: procedureGroupId || undefined,
@@ -147,9 +153,9 @@ export const CreateOrEditSchedule: React.FC = () => {
     return deps.procedureGroups.find((g) => g.id === procedureGroupId) || null;
   }, [procedureGroupId, deps?.procedureGroups]);
 
-  // Reconciliação quando as opções dependentes mudam
+  // Reconciliação quando as opções dependentes mudam (somente após o fetch finalizar para evitar race condition)
   useEffect(() => {
-    if (!deps) return;
+    if (!deps || isFetchingDeps || (isEditing && isLoadingExisting)) return;
 
     // Se o estabelecimento selecionado não for mais válido
     if (healthCenterId && !isCoordinator && !deps.healthCenters.some((c) => c.id === healthCenterId)) {
@@ -176,7 +182,7 @@ export const CreateOrEditSchedule: React.FC = () => {
     if (cbo && !deps.cbos.some((c) => c.cbo === cbo)) {
       setCbo('');
     }
-  }, [deps, healthCenterId, procedureId, procedureGroupId, doctorId, cbo, isCoordinator]);
+  }, [deps, isFetchingDeps, isEditing, isLoadingExisting, healthCenterId, procedureId, procedureGroupId, doctorId, cbo, isCoordinator]);
 
   // Se vigência inicial e final forem iguais, seleciona o dia automaticamente
   useEffect(() => {
@@ -439,8 +445,15 @@ export const CreateOrEditSchedule: React.FC = () => {
 
     try {
       if (isEditing && id) {
-        await updateMutation.mutateAsync({ id, data: payload });
-        toast.success('Escala de atendimento atualizada com sucesso!');
+        const updated = await updateMutation.mutateAsync({ id, data: payload });
+        const rescheduledCount = Number(updated?.rescheduledAppointmentsCount || 0);
+        if (rescheduledCount > 0) {
+          toast.success(
+            `Escala atualizada! ${rescheduledCount} ${rescheduledCount === 1 ? 'agendamento de paciente teve a data atualizada' : 'agendamentos de pacientes tiveram as datas atualizadas'} automaticamente.`,
+          );
+        } else {
+          toast.success('Escala de atendimento atualizada com sucesso!');
+        }
       } else {
         await createMutation.mutateAsync(payload);
         toast.success('Escala de atendimento criada com sucesso!');
@@ -509,7 +522,7 @@ export const CreateOrEditSchedule: React.FC = () => {
               <Calendar className="w-4 h-4 text-blue-600 dark:text-blue-400" />
               1. ESCALA
             </span>
-            {isLoadingDeps && (
+            {(isLoadingDeps || isFetchingDeps) && (
               <span className="text-xs text-blue-600 dark:text-blue-400 flex items-center gap-1 font-medium">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 Atualizando opções...
@@ -518,6 +531,21 @@ export const CreateOrEditSchedule: React.FC = () => {
           </div>
 
           <div className="p-5 sm:p-6 space-y-5">
+            {isDepsError && (
+              <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 flex items-center justify-between gap-3 text-xs text-red-700 dark:text-red-300">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>Não foi possível carregar as opções dos selects de escala.</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => refetchDeps()}
+                  className="px-2.5 py-1 rounded bg-red-600 hover:bg-red-700 text-white font-bold cursor-pointer shrink-0"
+                >
+                  Recarregar opções
+                </button>
+              </div>
+            )}
             {/* Seletor do Tipo de Escala: CONSULTA | EXAME | PROCEDIMENTO */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200 dark:border-slate-700/60">
               <div className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-2">

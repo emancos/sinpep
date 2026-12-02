@@ -163,6 +163,16 @@ export class SchedulesService {
     );
     if (isExplicit) return true;
 
+    // 1b. Vínculo explícito via grupo de procedimentos (doctorProcedureGroups)
+    if (
+      procedure.procedureGroupId &&
+      doctor.doctorProcedureGroups?.some(
+        (dpg: any) => dpg.procedureGroupId === procedure.procedureGroupId,
+      )
+    ) {
+      return true;
+    }
+
     // 2. Para CONSULTA: verifica compatibilidade semântica com as especialidades/CBOs do profissional
     if (scheduleType === 'CONSULTA') {
       const docSpecs = doctor.doctorSpecialties?.map((ds: any) => ds.specialty) || [];
@@ -239,6 +249,9 @@ export class SchedulesService {
         },
         doctorProcedures: {
           with: { procedure: true },
+        },
+        doctorProcedureGroups: {
+          with: { procedureGroup: true },
         },
       },
       orderBy: [asc(schema.doctors.crm)],
@@ -1129,6 +1142,9 @@ export class SchedulesService {
         doctorProcedures: {
           with: { procedure: true },
         },
+        doctorProcedureGroups: {
+          with: { procedureGroup: true },
+        },
       },
     });
 
@@ -1497,37 +1513,148 @@ export class SchedulesService {
     );
 
     const now = new Date().toISOString();
+    const datesChanged = startDate !== existing.startDate || endDate !== existing.endDate;
+    const startTimeChanged = startTime !== existing.startTime;
 
-    await this.db
-      .update(schema.schedules)
-      .set({
-        scheduleType: dto.scheduleType || existing.scheduleType,
-        procedureId: dto.procedureId !== undefined ? (dto.procedureId || null) : existing.procedureId,
-        procedureGroupId: dto.procedureGroupId !== undefined ? (dto.procedureGroupId || null) : existing.procedureGroupId,
-        doctorId,
-        cbo: dto.cbo || existing.cbo,
-        enabledProcedureIds: dto.enabledProcedureIds !== undefined ? dto.enabledProcedureIds : existing.enabledProcedureIds,
-        startDate,
-        endDate,
-        startTime,
-        endTime,
-        daysOfWeek,
-        firstTimeQuantity,
-        firstTimeMinutes,
-        returnQuantity,
-        returnMinutes,
-        regulatorReservedQuantity,
-        regulatorReservedMinutes,
-        autoSlotSplit: dto.autoSlotSplit !== undefined ? dto.autoSlotSplit : existing.autoSlotSplit,
-        isLocalSchedule: dto.isLocalSchedule !== undefined ? dto.isLocalSchedule : existing.isLocalSchedule,
-        isActive: dto.isActive !== undefined ? dto.isActive : existing.isActive,
-        notes: dto.notes !== undefined ? dto.notes?.trim() || null : existing.notes,
-        blockedDates: dto.blockedDates !== undefined ? dto.blockedDates : existing.blockedDates,
-        updatedAt: now,
-      })
-      .where(eq(schema.schedules.id, id));
+    const shiftIsoDate = (isoDate: string, deltaDays: number): string => {
+      const [y, m, d] = isoDate.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+      const yyyy = dt.getUTCFullYear();
+      const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+      const dd = String(dt.getUTCDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}`;
+    };
 
-    return this.findOne(id, user);
+    const diffIsoDays = (fromIso: string, toIso: string): number => {
+      const [y1, m1, d1] = fromIso.split('-').map(Number);
+      const [y2, m2, d2] = toIso.split('-').map(Number);
+      const t1 = Date.UTC(y1, m1 - 1, d1);
+      const t2 = Date.UTC(y2, m2 - 1, d2);
+      return Math.round((t2 - t1) / (1000 * 60 * 60 * 24));
+    };
+
+    const formatBr = (isoDate: string): string => {
+      const [y, m, d] = isoDate.split('-');
+      return `${d}/${m}/${y}`;
+    };
+
+    let rescheduledAppointmentsCount = 0;
+
+    const runUpdate = async (tx: any) => {
+      await tx
+        .update(schema.schedules)
+        .set({
+          scheduleType: dto.scheduleType || existing.scheduleType,
+          procedureId: dto.procedureId !== undefined ? (dto.procedureId || null) : existing.procedureId,
+          procedureGroupId: dto.procedureGroupId !== undefined ? (dto.procedureGroupId || null) : existing.procedureGroupId,
+          doctorId,
+          cbo: dto.cbo || existing.cbo,
+          enabledProcedureIds: dto.enabledProcedureIds !== undefined ? dto.enabledProcedureIds : existing.enabledProcedureIds,
+          startDate,
+          endDate,
+          startTime,
+          endTime,
+          daysOfWeek,
+          firstTimeQuantity,
+          firstTimeMinutes,
+          returnQuantity,
+          returnMinutes,
+          regulatorReservedQuantity,
+          regulatorReservedMinutes,
+          autoSlotSplit: dto.autoSlotSplit !== undefined ? dto.autoSlotSplit : existing.autoSlotSplit,
+          isLocalSchedule: dto.isLocalSchedule !== undefined ? dto.isLocalSchedule : existing.isLocalSchedule,
+          isActive: dto.isActive !== undefined ? dto.isActive : existing.isActive,
+          notes: dto.notes !== undefined ? dto.notes?.trim() || null : existing.notes,
+          blockedDates: dto.blockedDates !== undefined ? dto.blockedDates : existing.blockedDates,
+          updatedAt: now,
+        })
+        .where(eq(schema.schedules.id, id));
+
+      // Propaga automaticamente alterações de data/horário para os slots e agendamentos vinculados
+      if (datesChanged || startTimeChanged) {
+        const deltaDays = diffIsoDays(existing.startDate, startDate);
+        const deltaMinutes = startTimeChanged
+          ? this.timeToMinutes(startTime) - this.timeToMinutes(existing.startTime)
+          : 0;
+        const isSingleDaySchedule = startDate === endDate;
+
+        const existingSlots: any[] = await tx.query.scheduleSlots.findMany({
+          where: and(
+            eq(schema.scheduleSlots.scheduleId, id),
+            inArray(schema.scheduleSlots.status, ['DISPONIVEL', 'AGENDADO']),
+          ),
+        });
+
+        for (const slot of existingSlots) {
+          let newSlotDate = slot.date;
+          if (datesChanged) {
+            if (isSingleDaySchedule) {
+              newSlotDate = startDate;
+            } else {
+              const shifted = shiftIsoDate(slot.date, deltaDays);
+              if (shifted < startDate) {
+                newSlotDate = startDate;
+              } else if (shifted > endDate) {
+                newSlotDate = endDate;
+              } else {
+                newSlotDate = shifted;
+              }
+            }
+          }
+
+          const newSlotTime =
+            deltaMinutes !== 0
+              ? this.minutesToTime(Math.max(0, this.timeToMinutes(slot.time) + deltaMinutes))
+              : slot.time;
+
+          if (newSlotDate !== slot.date || newSlotTime !== slot.time) {
+            await tx
+              .update(schema.scheduleSlots)
+              .set({
+                date: newSlotDate,
+                time: newSlotTime,
+                updatedAt: now,
+              })
+              .where(eq(schema.scheduleSlots.id, slot.id));
+
+            if (slot.status === 'AGENDADO' && slot.regulationRequestId) {
+              await tx
+                .update(schema.regulationRequests)
+                .set({
+                  scheduledDate: newSlotDate,
+                  scheduledTime: newSlotTime,
+                  updatedAt: now,
+                })
+                .where(eq(schema.regulationRequests.id, slot.regulationRequestId));
+
+              await tx.insert(schema.regulationStatusHistory).values({
+                id: randomUUID(),
+                requestId: slot.regulationRequestId,
+                previousStatus: 'AGENDADA',
+                newStatus: 'AGENDADA',
+                justification: `Data/horário de agendamento atualizado automaticamente de ${formatBr(slot.date)} (${slot.time}) para ${formatBr(newSlotDate)} (${newSlotTime}) devido à alteração na escala.`,
+                actionByUserId: user.id,
+                createdAt: now,
+              });
+
+              rescheduledAppointmentsCount++;
+            }
+          }
+        }
+      }
+    };
+
+    if (typeof this.db.transaction === 'function') {
+      await this.db.transaction(runUpdate);
+    } else {
+      await runUpdate(this.db);
+    }
+
+    const updated = await this.findOne(id, user);
+    return {
+      ...updated,
+      rescheduledAppointmentsCount,
+    };
   }
 
   /**

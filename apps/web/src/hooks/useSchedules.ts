@@ -1,8 +1,6 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import axios from 'axios';
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import api from '../services/api';
 import { useAuthStore } from '../store/useAuthStore';
-
-const apiUrl = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3000';
 
 export interface ProcedureGroupItem {
   id: string;
@@ -102,14 +100,15 @@ export function useScheduleDependencies(filters: {
   return useQuery<ScheduleDependencies>({
     queryKey: ['schedule-dependencies', filters],
     queryFn: async () => {
-      const res = await axios.get(`${apiUrl}/schedules/dependencies`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const res = await api.get('/schedules/dependencies', {
         params: filters,
       });
       return res.data;
     },
     enabled: !!token,
+    placeholderData: keepPreviousData,
     staleTime: 30 * 1000,
+    retry: 1,
   });
 }
 
@@ -124,10 +123,7 @@ export function useSchedules(query?: {
   return useQuery<Schedule[]>({
     queryKey: ['schedules', query],
     queryFn: async () => {
-      const res = await axios.get(`${apiUrl}/schedules`, {
-        headers: { Authorization: `Bearer ${token}` },
-        params: query,
-      });
+      const res = await api.get('/schedules', { params: query });
       return res.data;
     },
     enabled: !!token,
@@ -140,9 +136,7 @@ export function useSchedule(id: string) {
   return useQuery<Schedule>({
     queryKey: ['schedule', id],
     queryFn: async () => {
-      const res = await axios.get(`${apiUrl}/schedules/${id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.get(`/schedules/${id}`);
       return res.data;
     },
     enabled: !!token && !!id,
@@ -151,13 +145,10 @@ export function useSchedule(id: string) {
 
 export function useCreateSchedule() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
 
   return useMutation({
     mutationFn: async (data: any) => {
-      const res = await axios.post(`${apiUrl}/schedules`, data, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.post('/schedules', data);
       return res.data;
     },
     onSuccess: () => {
@@ -168,31 +159,27 @@ export function useCreateSchedule() {
 
 export function useUpdateSchedule() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
 
   return useMutation({
     mutationFn: async ({ id, data }: { id: string; data: any }) => {
-      const res = await axios.put(`${apiUrl}/schedules/${id}`, data, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.put(`/schedules/${id}`, data);
       return res.data;
     },
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['schedules'] });
       queryClient.invalidateQueries({ queryKey: ['schedule', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['reception-schedule'] });
+      queryClient.invalidateQueries({ queryKey: ['regulation-inbox'] });
     },
   });
 }
 
 export function useToggleScheduleActive() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
 
   return useMutation({
     mutationFn: async (id: string) => {
-      const res = await axios.patch(`${apiUrl}/schedules/${id}/toggle-active`, {}, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.patch(`/schedules/${id}/toggle-active`, {});
       return res.data;
     },
     onSuccess: (_data, id) => {
@@ -204,15 +191,10 @@ export function useToggleScheduleActive() {
 
 export function useToggleBlockDate() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
 
   return useMutation({
     mutationFn: async ({ id, date }: { id: string; date: string }) => {
-      const res = await axios.patch(
-        `${apiUrl}/schedules/${id}/toggle-block-date`,
-        { date },
-        { headers: { Authorization: `Bearer ${token}` } },
-      );
+      const res = await api.patch(`/schedules/${id}/toggle-block-date`, { date });
       return res.data;
     },
     onSuccess: (_data, variables) => {
@@ -224,13 +206,10 @@ export function useToggleBlockDate() {
 
 export function useDeleteSchedule() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
 
   return useMutation({
     mutationFn: async (id: string) => {
-      const res = await axios.delete(`${apiUrl}/schedules/${id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.delete(`/schedules/${id}`);
       return res.data;
     },
     onSuccess: () => {
@@ -255,8 +234,7 @@ export function useAvailableSlots(
     queryKey: ['available-slots', procedureId, filters],
     queryFn: async () => {
       if (!procedureId && !filters?.procedureGroupId) return [];
-      const res = await axios.get(`${apiUrl}/schedules/available-slots`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const res = await api.get('/schedules/available-slots', {
         params: {
           procedureId: procedureId || undefined,
           procedureGroupId: filters?.procedureGroupId || undefined,
@@ -272,15 +250,10 @@ export function useAvailableSlots(
 
 export function useBookSlot() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
 
   return useMutation({
     mutationFn: async ({ slotId, regulationRequestId }: { slotId: string; regulationRequestId: string }) => {
-      const res = await axios.post(
-        `${apiUrl}/schedules/book-slot`,
-        { slotId, regulationRequestId },
-        { headers: { Authorization: `Bearer ${token}` } },
-      );
+      const res = await api.post('/schedules/book-slot', { slotId, regulationRequestId });
       return res.data;
     },
     onSuccess: () => {
@@ -328,8 +301,7 @@ export function useCheckScheduleConflicts(params: {
   return useQuery<ScheduleConflictCheckResult>({
     queryKey: ['schedule-conflicts', params],
     queryFn: async () => {
-      const res = await axios.get(`${apiUrl}/schedules/check-conflicts`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const res = await api.get('/schedules/check-conflicts', {
         params: {
           doctorId: params.doctorId,
           startDate: params.startDate,

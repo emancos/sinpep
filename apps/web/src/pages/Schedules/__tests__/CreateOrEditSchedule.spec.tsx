@@ -158,4 +158,41 @@ describe('CreateOrEditSchedule - Quotas in Selects', () => {
     // Apenas a opção de placeholder deve existir
     expect(select.children).toHaveLength(1);
   });
+
+  it('exibe alerta com botão "Recarregar opções" quando ocorre erro ao carregar selects dependentes', async () => {
+    const refetchMock = vi.fn();
+    vi.spyOn(useSchedulesModule, 'useScheduleDependencies').mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isFetching: false,
+      isError: true,
+      refetch: refetchMock,
+    } as any);
+
+    vi.spyOn(useSchedulesModule, 'useSchedule').mockReturnValue({
+      data: undefined,
+      isLoading: false,
+    } as any);
+
+    vi.spyOn(useSchedulesModule, 'useCheckScheduleConflicts').mockReturnValue({
+      data: { conflicts: [], susAppointments: [] },
+      isLoading: false,
+    } as any);
+
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <CreateOrEditSchedule />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(
+      await screen.findByText(/Não foi possível carregar as opções dos selects de escala/i),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /recarregar opções/i }));
+    expect(refetchMock).toHaveBeenCalledTimes(1);
+  });
 });

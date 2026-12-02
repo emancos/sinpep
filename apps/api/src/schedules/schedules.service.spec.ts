@@ -369,4 +369,162 @@ describe('SchedulesService - getDependencies and Quotas', () => {
       ),
     ).rejects.toThrow('não possui cotas configuradas');
   });
+
+  it('should include doctors authorized via doctorProcedureGroups when filtering dependencies by procedureGroupId', async () => {
+    const hcId = 'center-policlinica';
+    const groupId = 'group-usg';
+    const procId = 'proc-usg-abdome';
+
+    mockDb.query.healthCenters.findMany.mockResolvedValue([
+      { id: hcId, name: 'POLICLÍNICA', cnes: '1122334', stExecutante: true },
+    ]);
+    mockDb.query.procedureGroups.findMany.mockResolvedValue([
+      {
+        id: groupId,
+        name: 'ULTRASSONOGRAFIA',
+        groupCode: '0205',
+        isActive: true,
+        procedures: [{ id: procId, code: '0205020046', name: 'ULTRASSONOGRAFIA DE ABDOME', procedureGroupId: groupId }],
+      },
+    ]);
+    mockDb.query.procedures.findMany.mockResolvedValue([
+      { id: procId, code: '0205020046', name: 'ULTRASSONOGRAFIA DE ABDOME', procedureGroupId: groupId, isActive: true },
+    ]);
+    mockDb.query.doctors.findMany.mockResolvedValue([
+      {
+        id: 'doc-usg',
+        crm: '7788',
+        crmState: 'PB',
+        isActive: true,
+        user: { id: 'u-usg', name: 'Dr. Ultrassonografista Teste', healthCenterId: hcId, userHealthCenters: [] },
+        doctorSpecialties: [{ specialty: { id: 'spec-rad', name: 'Médico em radiologia', cbo: '225320' } }],
+        doctorProcedures: [],
+        doctorProcedureGroups: [{ procedureGroupId: groupId }],
+      },
+    ]);
+    mockDb.query.specialties.findMany.mockResolvedValue([
+      { id: 'spec-rad', name: 'Médico em radiologia', cbo: '225320', isActive: true },
+    ]);
+    mockDb.query.healthCenterProcedures.findMany.mockResolvedValue([]);
+    mockDb.query.procedureSolicitorQuotas.findMany.mockResolvedValue([]);
+    mockDb.query.healthCenterProcedureGroups.findMany.mockResolvedValue([
+      { procedureGroupId: groupId, healthCenterId: hcId, monthlyQuantity: 50, isOffered: true },
+    ]);
+    mockDb.query.procedureGroupSolicitorQuotas.findMany.mockResolvedValue([]);
+
+    const result = await service.getDependencies({
+      healthCenterId: hcId,
+      procedureGroupId: groupId,
+      scheduleType: 'EXAME',
+    });
+
+    expect(result.doctors).toHaveLength(1);
+    expect(result.doctors[0].id).toBe('doc-usg');
+  });
+
+  it('should automatically propagate new dates to scheduleSlots, regulationRequests and history when updating schedule date', async () => {
+    const mockUser: any = {
+      id: 'admin-1',
+      name: 'Admin',
+      activeProfileName: 'Administrador',
+      permissions: ['admin:access'],
+    };
+
+    const existingSchedule = {
+      id: 'sch-1',
+      executingHealthCenterId: 'center-1',
+      scheduleType: 'CONSULTA',
+      procedureId: 'proc-1',
+      procedureGroupId: null,
+      doctorId: 'doc-1',
+      cbo: '225120',
+      enabledProcedureIds: [],
+      startDate: '2026-12-10',
+      endDate: '2026-12-10',
+      startTime: '08:00',
+      endTime: '12:00',
+      daysOfWeek: ['QUINTA'],
+      firstTimeQuantity: 4,
+      firstTimeMinutes: 20,
+      returnQuantity: 0,
+      returnMinutes: 0,
+      regulatorReservedQuantity: 0,
+      regulatorReservedMinutes: 0,
+      autoSlotSplit: true,
+      isLocalSchedule: false,
+      isActive: true,
+      notes: null,
+      blockedDates: [],
+    };
+
+    const updatedCalls: any[] = [];
+    const insertedHistory: any[] = [];
+
+    const txMock: any = {
+      query: {
+        scheduleSlots: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: 'slot-1',
+              scheduleId: 'sch-1',
+              date: '2026-12-10',
+              time: '08:00',
+              status: 'AGENDADO',
+              regulationRequestId: 'reg-req-1',
+            },
+            {
+              id: 'slot-2',
+              scheduleId: 'sch-1',
+              date: '2026-12-10',
+              time: '08:20',
+              status: 'DISPONIVEL',
+              regulationRequestId: null,
+            },
+          ]),
+        },
+      },
+      update: jest.fn().mockReturnValue({
+        set: jest.fn().mockImplementation((payload: any) => {
+          updatedCalls.push(payload);
+          return { where: jest.fn().mockResolvedValue(undefined) };
+        }),
+      }),
+      insert: jest.fn().mockReturnValue({
+        values: jest.fn().mockImplementation((payload: any) => {
+          insertedHistory.push(payload);
+          return Promise.resolve(undefined);
+        }),
+      }),
+    };
+
+    mockDb.transaction = jest.fn().mockImplementation(async (cb: any) => cb(txMock));
+    jest.spyOn(service, 'findOne').mockResolvedValue(existingSchedule as any);
+    jest.spyOn(service as any, 'validateScheduleEligibility').mockResolvedValue(undefined);
+    jest.spyOn(service as any, 'validateAntiConflict').mockResolvedValue(undefined);
+
+    const res = await service.update(
+      'sch-1',
+      {
+        startDate: '2026-12-15',
+        endDate: '2026-12-15',
+        daysOfWeek: ['TERCA'],
+      } as any,
+      mockUser,
+    );
+
+    expect(res.rescheduledAppointmentsCount).toBe(1);
+    expect(updatedCalls).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ date: '2026-12-15', time: '08:00' }),
+        expect.objectContaining({ scheduledDate: '2026-12-15', scheduledTime: '08:00' }),
+      ]),
+    );
+    expect(insertedHistory).toHaveLength(1);
+    expect(insertedHistory[0]).toEqual(
+      expect.objectContaining({
+        requestId: 'reg-req-1',
+        justification: expect.stringContaining('15/12/2026'),
+      }),
+    );
+  });
 });
