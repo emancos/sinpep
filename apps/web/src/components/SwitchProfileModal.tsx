@@ -162,7 +162,7 @@ export const SwitchProfileModal: React.FC<SwitchProfileModalProps> = ({ isOpen, 
       setSwitchingId(null);
       setTimeout(() => {
         useAuthStore.getState().setSwitchingProfile(false);
-      }, 50);
+      }, 250);
     }
   };
 
