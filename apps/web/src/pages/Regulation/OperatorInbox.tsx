@@ -37,6 +37,8 @@ import { ScheduleRegulationModal } from './ScheduleRegulationModal';
 import { RequestDetailsModal } from './RequestDetailsModal';
 import { BookSlotModal } from './BookSlotModal';
 import { RegulationRequestPrintModal } from './RegulationRequestPrintModal';
+import { TriageSplitDrawer } from './TriageSplitDrawer';
+import { RegulationSlaBadge } from '../../components/RegulationSlaBadge';
 import { SwitchHealthCenterModal } from '../../components/SwitchHealthCenterModal';
 import { TablePagination } from '../../components/TablePagination';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -93,7 +95,8 @@ export const OperatorInbox: React.FC = () => {
     setPage(1);
   }, [statusFilter, typeFilter, priorityFilter, requestingCenterFilter, debouncedSearch, activeHealthCenter?.id]);
 
-  // Modals
+  // Modals & Split-View Drawer
+  const [drawerRequest, setDrawerRequest] = useState<RegulationRequest | null>(null);
   const [evaluatingRequest, setEvaluatingRequest] = useState<RegulationRequest | null>(null);
   const [schedulingRequest, setSchedulingRequest] = useState<RegulationRequest | null>(null);
   const [slotBookingRequest, setSlotBookingRequest] = useState<RegulationRequest | null>(null);
@@ -682,8 +685,14 @@ export const OperatorInbox: React.FC = () => {
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {requests.map((req) => (
-                    <tr key={req.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition">
-                      <td className="px-4 py-3 font-mono font-bold text-blue-600 dark:text-blue-400">
+                    <tr
+                      key={req.id}
+                      onClick={() => setDrawerRequest(req)}
+                      className={`hover:bg-blue-50/40 dark:hover:bg-slate-800/60 transition cursor-pointer ${
+                        drawerRequest?.id === req.id ? 'bg-blue-50/70 dark:bg-blue-950/30' : ''
+                      }`}
+                    >
+                      <td className="px-4 py-3 font-mono font-bold text-blue-600 dark:text-blue-400" onClick={(e) => e.stopPropagation()}>
                         <Link to={`/regulation/requests/${req.id}`} className="hover:underline">
                           {req.protocolNumber}
                         </Link>
@@ -759,11 +768,20 @@ export const OperatorInbox: React.FC = () => {
                         )}
                       </td>
 
-                      <td className="px-4 py-3">{getPriorityBadge(req.priority)}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {getPriorityBadge(req.priority)}
+                          <RegulationSlaBadge
+                            createdAt={req.createdAt}
+                            priority={req.priority}
+                            status={req.status}
+                          />
+                        </div>
+                      </td>
 
                       <td className="px-4 py-3 whitespace-nowrap">{getStatusBadge(req.status)}</td>
 
-                      <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
+                      <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <button
                           onClick={() => setPrintingRequest(req)}
                           title="Imprimir Ficha de Solicitação"
@@ -843,6 +861,33 @@ export const OperatorInbox: React.FC = () => {
           </div>
         </>
       )}
+
+      {/* Split-View Triage Drawer */}
+      <TriageSplitDrawer
+        request={drawerRequest}
+        onClose={() => setDrawerRequest(null)}
+        onEvaluate={(req) => {
+          setDrawerRequest(null);
+          setEvaluatingRequest(req);
+        }}
+        onBookSlot={(req) => {
+          setDrawerRequest(null);
+          setSlotBookingRequest(req);
+        }}
+        onPrint={(req) => setPrintingRequest(req)}
+        hasNextPending={requests.some(
+          (r) => r.id !== drawerRequest?.id && (r.status === 'PENDENTE_REGULACAO' || r.status === 'PENDENTE_AGENDAMENTO'),
+        )}
+        onNextPending={() => {
+          const pending = requests.filter(
+            (r) => r.status === 'PENDENTE_REGULACAO' || r.status === 'PENDENTE_AGENDAMENTO',
+          );
+          if (pending.length === 0) return;
+          const currentIdx = pending.findIndex((r) => r.id === drawerRequest?.id);
+          const next = pending[(currentIdx + 1) % pending.length];
+          if (next) setDrawerRequest(next);
+        }}
+      />
 
       {/* Modais da Central de Regulação */}
       <EvaluateRegulationModal
