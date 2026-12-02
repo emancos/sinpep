@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Calendar,
+  CalendarCheck,
   Plus,
   Search,
   Building2,
@@ -45,6 +46,11 @@ export const SchedulesPage: React.FC = () => {
   const permissions = useAuthStore((state) => state.permissions);
   const activeProfile = useAuthStore((state) => state.activeProfile);
   const confirm = useConfirm();
+
+  const profileLower = (activeProfile?.name || '').toLowerCase();
+  const isAdmin = profileLower.includes('administrador') || permissions.includes('admin:access');
+  const isDoctor = !isAdmin && (profileLower.includes('médico') || profileLower.includes('medico'));
+  const isSolicitor = !isAdmin && profileLower.includes('solicitante');
 
   const canWrite =
     permissions.includes('schedules:write') ||
@@ -168,6 +174,17 @@ export const SchedulesPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2.5">
+          {isDoctor && (
+            <button
+              type="button"
+              onClick={() => navigate('/reception')}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition shadow-sm cursor-pointer"
+            >
+              <CalendarCheck className="w-4 h-4" />
+              <span>Fila de Atendimento</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => refetch()}
@@ -262,44 +279,46 @@ export const SchedulesPage: React.FC = () => {
           />
         </div>
 
-        <div className="flex items-center gap-2 w-full md:w-auto justify-end">
-          <span className="text-xs text-slate-500 font-medium hidden sm:inline">Status:</span>
-          <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setStatusFilter('ALL')}
-              className={`px-3 py-1 rounded-md font-semibold transition ${
-                statusFilter === 'ALL'
-                  ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-              }`}
-            >
-              Todas ({schedules.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter('ACTIVE')}
-              className={`px-3 py-1 rounded-md font-semibold transition ${
-                statusFilter === 'ACTIVE'
-                  ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-              }`}
-            >
-              Ativas ({stats.active})
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter('INACTIVE')}
-              className={`px-3 py-1 rounded-md font-semibold transition ${
-                statusFilter === 'INACTIVE'
-                  ? 'bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-              }`}
-            >
-              Inativas ({schedules.length - stats.active})
-            </button>
+        {!isSolicitor && (
+          <div className="flex items-center gap-2 w-full md:w-auto justify-end">
+            <span className="text-xs text-slate-500 font-medium hidden sm:inline">Status:</span>
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setStatusFilter('ALL')}
+                className={`px-3 py-1 rounded-md font-semibold transition ${
+                  statusFilter === 'ALL'
+                    ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                Todas ({schedules.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusFilter('ACTIVE')}
+                className={`px-3 py-1 rounded-md font-semibold transition ${
+                  statusFilter === 'ACTIVE'
+                    ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                Ativas ({stats.active})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusFilter('INACTIVE')}
+                className={`px-3 py-1 rounded-md font-semibold transition ${
+                  statusFilter === 'INACTIVE'
+                    ? 'bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                Inativas ({schedules.length - stats.active})
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Loading & Empty State */}
