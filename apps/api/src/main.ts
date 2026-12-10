@@ -4,6 +4,7 @@ import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { join } from 'path';
+import * as fs from 'fs';
 import { json, urlencoded, Request, Response, NextFunction } from 'express';
 import { ensureAvatarUploadDir } from './users/avatar-upload.util';
 
@@ -55,7 +56,12 @@ async function bootstrap() {
 
   ensureAvatarUploadDir();
 
-  // Expõe estaticamente APENAS a subpasta pública de avatares (nunca a raiz de uploads)
+  const brandingsUploadDir = join(process.cwd(), 'uploads', 'brandings');
+  if (!fs.existsSync(brandingsUploadDir)) {
+    fs.mkdirSync(brandingsUploadDir, { recursive: true });
+  }
+
+  // Expõe estaticamente APENAS as subpastas públicas de avatares e brasões (nunca a raiz de uploads)
   app.useStaticAssets(join(process.cwd(), 'uploads', 'avatars'), {
     prefix: '/uploads/avatars/',
     setHeaders: (res) => {
@@ -63,6 +69,17 @@ async function bootstrap() {
       res.setHeader('X-Content-Type-Options', 'nosniff');
     },
   });
+
+  app.useStaticAssets(brandingsUploadDir, {
+    prefix: '/uploads/brandings/',
+    setHeaders: (res) => {
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+    },
+  });
+
+  // Habilita encerramento gracioso (SIGTERM/SIGINT) para deploys seguros em produção
+  app.enableShutdownHooks();
 
   await app.listen(process.env.PORT ?? 3000);
 }
