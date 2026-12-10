@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, Inject } from '@nestjs/common';
+import { Injectable, NotFoundException, Inject, Logger } from '@nestjs/common';
 import { DATABASE_CONNECTION } from '../database/database.module';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '../database';
@@ -11,6 +11,9 @@ import * as bcrypt from 'bcrypt';
 
 @Injectable()
 export class DoctorsService {
+  private readonly logger = new Logger(DoctorsService.name);
+  private readonly doctorEmailDomain = (process.env.DOCTOR_EMAIL_DOMAIN || 'integrasistemas.tech.br').trim();
+
   constructor(
     @Inject(DATABASE_CONNECTION)
     private readonly db: NodePgDatabase<typeof schema>,
@@ -75,7 +78,7 @@ export class DoctorsService {
     const doctorId = await this.db.transaction(async (tx) => {
       // 1. Extrair os números do CPF para email e senha
       const cpfNumbers = createDoctorDto.cpf.replace(/\D/g, '');
-      const email = `${cpfNumbers}@integrasistemas.tech.br`;
+      const email = `${cpfNumbers}@${this.doctorEmailDomain}`;
       const passwordHash = await bcrypt.hash(cpfNumbers, 10);
 
       // 2. Obter ou criar o perfil exclusivo de Médico (com acesso restrito)
@@ -441,7 +444,7 @@ export class DoctorsService {
       if (dataToUpdate.cpf) {
         const cpfDigits = dataToUpdate.cpf.replace(/\D/g, '');
         if (cpfDigits.length === 11 && !/[xX*]/.test(dataToUpdate.cpf)) {
-          userUpdatePayload.email = `${cpfDigits}@integrasistemas.tech.br`;
+          userUpdatePayload.email = `${cpfDigits}@${this.doctorEmailDomain}`;
           userUpdatePayload.passwordHash = await bcrypt.hash(cpfDigits, 10);
         }
       }
@@ -541,8 +544,7 @@ export class DoctorsService {
       return null; // O CPF já está completo e formatado
     }
 
-    console.log(`[DoctorsService] Atualizando CPF e credenciais do médico ${doctor.id} (CNS: ${cns})`);
-    console.log(`[DoctorsService] CPF anterior: "${currentCpf}" -> Novo CPF: "${formattedCpf}"`);
+    this.logger.log(`Atualizando CPF e credenciais do médico ${doctor.id}`);
 
     // 1. Atualiza o CPF na tabela doctors
     const [updatedDoctor] = await this.db
@@ -557,7 +559,7 @@ export class DoctorsService {
 
     // 2. Atualiza o usuário correspondente: novo email com o CPF e nova senha padrão
     if (doctor.userId) {
-      const email = `${cpfDigits}@integrasistemas.tech.br`;
+      const email = `${cpfDigits}@${this.doctorEmailDomain}`;
       const passwordHash = await bcrypt.hash(cpfDigits, 10);
 
       await this.db
@@ -569,7 +571,7 @@ export class DoctorsService {
         })
         .where(eq(schema.users.id, doctor.userId));
 
-      console.log(`[DoctorsService] Credenciais do usuário ${doctor.userId} atualizadas: Email "${email}", Senha redefinida.`);
+      this.logger.log(`Credenciais do usuário ${doctor.userId} atualizadas com sucesso.`);
     }
 
     return updatedDoctor;

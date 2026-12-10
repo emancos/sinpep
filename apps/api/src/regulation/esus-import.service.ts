@@ -1163,7 +1163,7 @@ export class EsusImportService {
                 cpf: execCpf,
                 cns: execCns,
                 crm: execCrm,
-                targetCnes: execCnes || '2606712',
+                targetCnes: execCnes || process.env.DEFAULT_EXECUTING_CNES || '2606712',
                 defaultHealthCenterId: execCenterId,
               },
               cnesDoctorCache,
@@ -1203,7 +1203,7 @@ export class EsusImportService {
                 cpf: solCpf,
                 cns: solCns,
                 crm: solCrm,
-                targetCnes: execCnes || '2606712',
+                targetCnes: execCnes || process.env.DEFAULT_EXECUTING_CNES || '2606712',
                 defaultHealthCenterId: healthCenterId,
               },
               cnesDoctorCache,
@@ -1335,17 +1335,18 @@ export class EsusImportService {
     let resolvedSpecialtyIds: string[] = [];
 
     if (profData && Array.isArray(profData.unidades) && profData.unidades.length > 0) {
-      const targetCnes = (doc.targetCnes || '2606712').trim();
+      const defaultExecutingCnes = (process.env.DEFAULT_EXECUTING_CNES || '2606712').trim();
+      const targetCnes = (doc.targetCnes || defaultExecutingCnes).trim();
 
-      // 1. Procura vínculo na unidade executante prioritária (ex: Policlínica 2606712 ou a indicada no pedido)
+      // 1. Procura vínculo na unidade executante prioritária (ex: Policlínica padrão ou a indicada no pedido)
       let matchedUnit = profData.unidades.find(
         (u: any) => String(u.codigo || u.cnes || '').trim() === targetCnes
       );
 
-      // 2. Se não achou na unidade executante indicada, procura em 2606712 (Policlínica Municipal)
+      // 2. Se não achou na unidade executante indicada, procura na unidade executante padrão configurada
       if (!matchedUnit) {
         matchedUnit = profData.unidades.find(
-          (u: any) => String(u.codigo || u.cnes || '').trim() === '2606712'
+          (u: any) => String(u.codigo || u.cnes || '').trim() === defaultExecutingCnes
         );
       }
 

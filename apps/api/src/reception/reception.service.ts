@@ -19,7 +19,8 @@ export class ReceptionService {
 
   async getEsusSchedule(date: string, cnes: string, includeMeta = false): Promise<any> {
     let records: any[] = [];
-    const normalizedCnes = (cnes || '2606712').replace(/\D/g, '');
+    const defaultCnes = (process.env.DEFAULT_EXECUTING_CNES || '2606712').replace(/\D/g, '');
+    const normalizedCnes = (cnes || defaultCnes).replace(/\D/g, '');
     const normalizeSpecKey = (name?: string | null) => (name || 'GERAL').trim().toUpperCase();
 
     let resolvedExecutingUnit: { name: string; cnes: string } | null = null;
@@ -55,7 +56,7 @@ export class ReceptionService {
                 must: [
                   {
                     term: {
-                      "coCnesEstabelecimentoExecutante": normalizedCnes || "2606712"
+                      "coCnesEstabelecimentoExecutante": normalizedCnes || defaultCnes
                     }
                   },
                   {
@@ -197,7 +198,7 @@ export class ReceptionService {
 
         const doctorName = (slot.schedule as any)?.doctor?.user?.name || 'Profissional';
         const unitName = slot.schedule?.executingHealthCenter?.name || resolvedExecutingUnit?.name || 'Unidade Executante';
-        const unitCnes = (slot.schedule?.executingHealthCenter?.cnes || normalizedCnes || '2606712').replace(/\D/g, '');
+        const unitCnes = (slot.schedule?.executingHealthCenter?.cnes || normalizedCnes || defaultCnes).replace(/\D/g, '');
 
         if (!resolvedExecutingUnit && (unitName || unitCnes)) {
           resolvedExecutingUnit = { name: unitName, cnes: unitCnes };
@@ -300,7 +301,7 @@ export class ReceptionService {
           'CONSULTA GERAL';
         const specKey = normalizeSpecKey(specName);
         const unitName = req.executingHealthCenter?.name || resolvedExecutingUnit?.name || 'Unidade Executante';
-        const unitCnes = reqCnes || normalizedCnes || '2606712';
+        const unitCnes = reqCnes || normalizedCnes || defaultCnes;
 
         if (!resolvedExecutingUnit && (unitName || unitCnes)) {
           resolvedExecutingUnit = { name: unitName, cnes: unitCnes };
