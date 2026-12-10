@@ -13,6 +13,34 @@ export class IntegraSusService {
     return { clientId, clientSecret, apiUrl };
   }
 
+  parseExpiresInMs(expiresIn: unknown, fallbackMs = 3600000): number {
+    if (typeof expiresIn === 'number' && Number.isFinite(expiresIn) && expiresIn > 0) {
+      return expiresIn * 1000;
+    }
+    if (typeof expiresIn === 'string') {
+      const trimmed = expiresIn.trim().toLowerCase();
+      if (/^\d+$/.test(trimmed)) {
+        const secs = Number(trimmed);
+        return secs > 0 ? secs * 1000 : fallbackMs;
+      }
+      const match = trimmed.match(/^(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)$/);
+      if (match) {
+        const value = Number(match[1]);
+        const unit = match[2];
+        const multipliers: Record<string, number> = {
+          ms: 1,
+          s: 1000,
+          m: 60 * 1000,
+          h: 60 * 60 * 1000,
+          d: 24 * 60 * 60 * 1000,
+        };
+        const ms = Math.floor(value * multipliers[unit]);
+        return ms > 0 ? ms : fallbackMs;
+      }
+    }
+    return fallbackMs;
+  }
+
   async getAuthToken(): Promise<string | null> {
     const { clientId, clientSecret, apiUrl } = this.getCredentials();
     if (!clientId || !clientSecret) return null;
@@ -31,7 +59,7 @@ export class IntegraSusService {
       );
       const token = res.data?.access_token || res.data?.token || res.data?.data?.access_token || res.data?.data?.token;
       if (token) {
-        this.tokenCache = { token, expiresAt: now + (res.data?.expires_in ? res.data.expires_in * 1000 : 3600000) };
+        this.tokenCache = { token, expiresAt: now + this.parseExpiresInMs(res.data?.expires_in) };
         return token;
       }
     } catch {
@@ -44,7 +72,7 @@ export class IntegraSusService {
         );
         const token = res.data?.access_token || res.data?.token || res.data?.data?.access_token || res.data?.data?.token;
         if (token) {
-          this.tokenCache = { token, expiresAt: now + (res.data?.expires_in ? res.data.expires_in * 1000 : 3600000) };
+          this.tokenCache = { token, expiresAt: now + this.parseExpiresInMs(res.data?.expires_in) };
           return token;
         }
       } catch {
@@ -67,7 +95,7 @@ export class IntegraSusService {
           );
           const token = res.data?.access_token || res.data?.token || res.data?.data?.access_token || res.data?.data?.token;
           if (token) {
-            this.tokenCache = { token, expiresAt: now + (res.data?.expires_in ? res.data.expires_in * 1000 : 3600000) };
+            this.tokenCache = { token, expiresAt: now + this.parseExpiresInMs(res.data?.expires_in) };
             return token;
           }
         } catch {
