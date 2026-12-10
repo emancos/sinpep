@@ -1,8 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import axios from 'axios';
+import api from '../services/api';
 import { useAuthStore } from '../store/useAuthStore';
-
-const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
 export interface MedicalRecordAttachment {
   id: string;
@@ -55,9 +53,7 @@ export const useMedicalRecords = (patientId: string, options?: { enabled?: boole
   return useQuery<{ data: MedicalRecord[], total: number }>({
     queryKey: ['medical-records', patientId],
     queryFn: async () => {
-      const response = await axios.get(`${apiUrl}/patients/${patientId}/medical-records`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.get(`/patients/${patientId}/medical-records`);
       return response.data;
     },
     enabled: !!token && !!patientId && (options?.enabled !== false),
@@ -66,13 +62,11 @@ export const useMedicalRecords = (patientId: string, options?: { enabled?: boole
 
 export const useCreateMedicalRecord = () => {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
 
   return useMutation({
     mutationFn: async ({ patientId, formData }: { patientId: string, formData: FormData }) => {
-      const response = await axios.post(`${apiUrl}/patients/${patientId}/medical-records`, formData, {
+      const response = await api.post(`/patients/${patientId}/medical-records`, formData, {
         headers: {
-          Authorization: `Bearer ${token}`,
           'Content-Type': 'multipart/form-data',
         },
       });
@@ -134,9 +128,7 @@ export const useRecentMedicalRecords = () => {
   return useQuery<RecentMedicalRecordsResponse>({
     queryKey: ['medical-records', 'recent'],
     queryFn: async () => {
-      const response = await axios.get(`${apiUrl}/medical-records/recent`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.get('/medical-records/recent');
       return response.data;
     },
     enabled: !!token,

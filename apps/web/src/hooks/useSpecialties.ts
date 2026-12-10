@@ -1,8 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import axios from 'axios';
-import { useAuthStore } from '../store/useAuthStore';
-
-const apiUrl = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3000';
+import api from '../services/api';
 
 export interface Specialty {
   id: string;
@@ -13,17 +10,16 @@ export interface Specialty {
 }
 
 export function useSpecialties(params?: any) {
-  const token = useAuthStore((state) => state.token);
   return useQuery({
     queryKey: ['specialties', params],
     queryFn: async () => {
-      const queryParams = typeof params === 'boolean' 
-        ? { includeInactive: params, limit: 1000 } 
-        : { limit: 1000, ...params };
+      const queryParams =
+        typeof params === 'boolean'
+          ? { includeInactive: params, limit: 1000 }
+          : { limit: 1000, ...params };
 
-      const { data } = await axios.get<{ data: Specialty[]; total: number }>(`${apiUrl}/specialties`, {
+      const { data } = await api.get<{ data: Specialty[]; total: number }>('/specialties', {
         params: queryParams,
-        headers: { Authorization: `Bearer ${token}` }
       });
       return data;
     },
@@ -31,14 +27,11 @@ export function useSpecialties(params?: any) {
 }
 
 export function useSpecialty(id?: string) {
-  const token = useAuthStore((state) => state.token);
   return useQuery({
     queryKey: ['specialties', id],
     queryFn: async () => {
       if (!id) return null;
-      const { data } = await axios.get<Specialty>(`${apiUrl}/specialties/${id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const { data } = await api.get<Specialty>(`/specialties/${id}`);
       return data;
     },
     enabled: !!id,
@@ -47,12 +40,9 @@ export function useSpecialty(id?: string) {
 
 export function useCreateSpecialty() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
   return useMutation({
     mutationFn: async (data: Partial<Specialty>) => {
-      const res = await axios.post(`${apiUrl}/specialties`, data, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await api.post('/specialties', data);
       return res.data;
     },
     onSuccess: () => {
@@ -63,12 +53,9 @@ export function useCreateSpecialty() {
 
 export function useUpdateSpecialty() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
   return useMutation({
     mutationFn: async ({ id, ...data }: Partial<Specialty> & { id: string }) => {
-      const res = await axios.patch(`${apiUrl}/specialties/${id}`, data, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await api.patch(`/specialties/${id}`, data);
       return res.data;
     },
     onSuccess: () => {
@@ -79,12 +66,9 @@ export function useUpdateSpecialty() {
 
 export function useToggleSpecialtyActive() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
   return useMutation({
     mutationFn: async (id: string) => {
-      const res = await axios.patch(`${apiUrl}/specialties/${id}/toggle-active`, {}, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await api.patch(`/specialties/${id}/toggle-active`, {});
       return res.data;
     },
     onSuccess: () => {
@@ -95,12 +79,9 @@ export function useToggleSpecialtyActive() {
 
 export function useDeleteSpecialty() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
   return useMutation({
     mutationFn: async (id: string) => {
-      const res = await axios.delete(`${apiUrl}/specialties/${id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await api.delete(`/specialties/${id}`);
       return res.data;
     },
     onSuccess: () => {

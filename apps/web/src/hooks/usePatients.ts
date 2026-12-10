@@ -1,10 +1,8 @@
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
-import axios from 'axios';
+import api from '../services/api';
 import { useAuthStore } from '../store/useAuthStore';
 import type { PaginationParams, PaginatedResponse } from './types';
 import type { Request } from './useRequests';
-
-const apiUrl = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3000';
 
 export interface PatientPhone {
  id: string;
@@ -72,12 +70,7 @@ export const usePatients = (params: PaginationParams) => {
   return useQuery<PaginatedResponse<Patient>>({
     queryKey: ['patients', params],
     queryFn: async () => {
-      const response = await axios.get(`${apiUrl}/patients`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-        params,
-      });
+      const response = await api.get('/patients', { params });
       return response.data;
     },
     enabled: !!token,
@@ -88,15 +81,14 @@ export const usePatients = (params: PaginationParams) => {
 };
 
 export const checkPatientUnique = async (token: string, params: { cpf?: string; cns?: string; excludeId?: string }) => {
- const response = await axios.get(`${apiUrl}/patients/check-unique`, {
- headers: { Authorization: `Bearer ${token}` },
+ const response = await api.get('/patients/check-unique', {
+ headers: token ? { Authorization: `Bearer ${token}` } : undefined,
  params,
  });
  return response.data as { isUnique: boolean; message?: string; patientId?: string };
 };
 
 export const useUpdatePatientAttention = () => {
- const token = useAuthStore((state) => state.token);
  const queryClient = useQueryClient();
 
  return useMutation<
@@ -105,12 +97,9 @@ export const useUpdatePatientAttention = () => {
  { id: string; attentionLevel: number; attentionNotes?: string }
  >({
  mutationFn: async ({ id, attentionLevel, attentionNotes }) => {
- const response = await axios.patch(
- `${apiUrl}/patients/${id}/attention`,
+ const response = await api.patch(
+ `/patients/${id}/attention`,
  { attentionLevel, attentionNotes },
- {
- headers: { Authorization: `Bearer ${token}` },
- },
  );
  return response.data;
  },
@@ -127,9 +116,7 @@ export const usePatient = (id: string) => {
  return useQuery<Patient>({
  queryKey: ['patients', id],
  queryFn: async () => {
- const response = await axios.get(`${apiUrl}/patients/${id}`, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const response = await api.get(`/patients/${id}`);
  return response.data;
  },
  enabled: !!token && !!id,
@@ -161,9 +148,7 @@ export const usePatientEditHistory = (id: string) => {
   return useQuery<PatientEditHistoryEntry[]>({
     queryKey: ['patients', id, 'history'],
     queryFn: async () => {
-      const response = await axios.get(`${apiUrl}/patients/${id}/history`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.get(`/patients/${id}/history`);
       return response.data;
     },
     enabled: !!token && !!id,
@@ -171,14 +156,11 @@ export const usePatientEditHistory = (id: string) => {
 };
 
 export const useDeletePatient = () => {
- const token = useAuthStore((state) => state.token);
  const queryClient = useQueryClient();
 
  return useMutation<void, Error, string>({
  mutationFn: async (id) => {
- await axios.delete(`${apiUrl}/patients/${id}`, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ await api.delete(`/patients/${id}`);
  },
  onSuccess: () => {
  queryClient.invalidateQueries({ queryKey: ['patients'] });
@@ -200,14 +182,11 @@ export interface CreatePatientInput {
 }
 
 export const useCreatePatient = () => {
- const token = useAuthStore((state) => state.token);
  const queryClient = useQueryClient();
 
  return useMutation<Patient, Error, CreatePatientInput>({
  mutationFn: async (input) => {
- const response = await axios.post(`${apiUrl}/patients`, input, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const response = await api.post('/patients', input);
  return response.data;
  },
  onSuccess: () => {
@@ -224,14 +203,11 @@ export interface UpdatePatientInput {
 }
 
 export const useUpdatePatient = () => {
- const token = useAuthStore((state) => state.token);
  const queryClient = useQueryClient();
 
  return useMutation<Patient, Error, UpdatePatientInput>({
  mutationFn: async ({ id, data }) => {
- const response = await axios.put(`${apiUrl}/patients/${id}`, data, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const response = await api.put(`/patients/${id}`, data);
  return response.data;
  },
   onSuccess: (_, { id }) => {
@@ -244,14 +220,11 @@ export const useUpdatePatient = () => {
 };
 
 export const useTogglePatientActive = () => {
- const token = useAuthStore((state) => state.token);
  const queryClient = useQueryClient();
 
  return useMutation<void, Error, string>({
  mutationFn: async (id: string) => {
- await axios.patch(`${apiUrl}/patients/${id}/toggle-active`, {}, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ await api.patch(`/patients/${id}/toggle-active`, {});
  },
  onSuccess: () => {
  queryClient.invalidateQueries({ queryKey: ['patients'] });

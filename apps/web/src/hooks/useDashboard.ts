@@ -1,9 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import axios from 'axios';
+import api from '../services/api';
 import { useAuthStore } from '../store/useAuthStore';
 import { toast } from 'sonner';
-
-const apiUrl = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3000';
 
 export interface DashboardNotice {
   id: string;
@@ -65,9 +63,7 @@ export function useDashboardSummary() {
   return useQuery<DashboardSummaryResponse>({
     queryKey: ['dashboard-summary', activeProfile?.id || 'default'],
     queryFn: async () => {
-      const { data } = await axios.get<DashboardSummaryResponse>(`${apiUrl}/dashboard/summary`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const { data } = await api.get<DashboardSummaryResponse>('/dashboard/summary');
       return data;
     },
     enabled: !!token,
@@ -82,9 +78,7 @@ export function useDashboardNotices() {
   return useQuery<DashboardNotice[]>({
     queryKey: ['dashboard-notices'],
     queryFn: async () => {
-      const { data } = await axios.get<DashboardNotice[]>(`${apiUrl}/dashboard/notices`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const { data } = await api.get<DashboardNotice[]>('/dashboard/notices');
       return data;
     },
     enabled: !!token,
@@ -93,14 +87,11 @@ export function useDashboardNotices() {
 }
 
 export function useCreateNotice() {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async (payload: CreateNoticePayload) => {
-      const { data } = await axios.post(`${apiUrl}/dashboard/notices`, payload, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const { data } = await api.post('/dashboard/notices', payload);
       return data;
     },
     onSuccess: () => {
@@ -114,14 +105,11 @@ export function useCreateNotice() {
 }
 
 export function useUpdateNotice() {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async ({ id, payload }: { id: string; payload: UpdateNoticePayload }) => {
-      const { data } = await axios.put(`${apiUrl}/dashboard/notices/${id}`, payload, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const { data } = await api.put(`/dashboard/notices/${id}`, payload);
       return data;
     },
     onSuccess: () => {
@@ -135,14 +123,11 @@ export function useUpdateNotice() {
 }
 
 export function useDeleteNotice() {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: async (id: string) => {
-      const { data } = await axios.delete(`${apiUrl}/dashboard/notices/${id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const { data } = await api.delete(`/dashboard/notices/${id}`);
       return data;
     },
     onSuccess: () => {

@@ -1,9 +1,7 @@
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
-import axios from 'axios';
+import api from '../services/api';
 import { useAuthStore } from '../store/useAuthStore';
 import type { PaginationParams, PaginatedResponse } from './types';
-
-const apiUrl = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3000';
 
 export interface ProcedureVariant {
   id: string;
@@ -122,12 +120,7 @@ export const useProcedures = (params: PaginationParams & { procedureGroupId?: st
   return useQuery<PaginatedResponse<Procedure>>({
     queryKey: ['procedures', params],
     queryFn: async () => {
-      const response = await axios.get(`${apiUrl}/procedures`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-        params,
-      });
+      const response = await api.get('/procedures', { params });
       return response.data;
     },
     enabled: !!token,
@@ -141,9 +134,7 @@ export const useProcedure = (id: string) => {
   return useQuery<Procedure>({
     queryKey: ['procedures', id],
     queryFn: async () => {
-      const response = await axios.get(`${apiUrl}/procedures/${id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.get(`/procedures/${id}`);
       return response.data;
     },
     enabled: !!token && !!id,
@@ -159,9 +150,7 @@ export const useProcedureGroups = (includeInactive: boolean = false) => {
       const params = new URLSearchParams();
       if (includeInactive) params.append('includeInactive', 'true');
 
-      const response = await axios.get(`${apiUrl}/procedure-groups${params.toString() ? `?${params.toString()}` : ''}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.get(`/procedure-groups${params.toString() ? `?${params.toString()}` : ''}`);
       return response.data;
     },
     enabled: !!token,
@@ -169,14 +158,11 @@ export const useProcedureGroups = (includeInactive: boolean = false) => {
 };
 
 export const useCreateProcedureGroup = () => {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation<ProcedureGroup, Error, { name: string }>({
     mutationFn: async (data) => {
-      const response = await axios.post(`${apiUrl}/procedure-groups`, data, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.post('/procedure-groups', data);
       return response.data;
     },
     onSuccess: () => {
@@ -188,14 +174,11 @@ export const useCreateProcedureGroup = () => {
 };
 
 export const useUpdateProcedureGroup = () => {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation<ProcedureGroup, Error, { id: string; data: { name: string } }>({
     mutationFn: async ({ id, data }) => {
-      const response = await axios.put(`${apiUrl}/procedure-groups/${id}`, data, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.put(`/procedure-groups/${id}`, data);
       return response.data;
     },
     onSuccess: () => {
@@ -206,14 +189,11 @@ export const useUpdateProcedureGroup = () => {
 };
 
 export const useDeleteProcedureGroup = () => {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation<void, Error, string>({
     mutationFn: async (id) => {
-      await axios.delete(`${apiUrl}/procedure-groups/${id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      await api.delete(`/procedure-groups/${id}`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['procedure-groups'] });
@@ -223,14 +203,11 @@ export const useDeleteProcedureGroup = () => {
 };
 
 export const useToggleProcedureGroupActive = () => {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation<void, Error, string>({
     mutationFn: async (id) => {
-      await axios.patch(`${apiUrl}/procedure-groups/${id}/toggle-active`, {}, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      await api.patch(`/procedure-groups/${id}/toggle-active`, {});
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['procedure-groups'] });
@@ -250,9 +227,8 @@ export const useSearchIntegraSusSubgroups = (search?: string, grupo?: string, en
       const params = new URLSearchParams();
       if (search) params.append('search', search);
       if (grupo) params.append('grupo', grupo);
-      const res = await axios.get(
-        `${apiUrl}/procedure-groups/integra-sus/subgroups${params.toString() ? `?${params.toString()}` : ''}`,
-        { headers: { Authorization: `Bearer ${token}` } }
+      const res = await api.get(
+        `/procedure-groups/integra-sus/subgroups${params.toString() ? `?${params.toString()}` : ''}`
       );
       return res.data;
     },
@@ -269,9 +245,8 @@ export const useIntegraSusGroups = (search?: string, arvore: boolean = false, en
       const params = new URLSearchParams();
       if (search) params.append('search', search);
       if (arvore) params.append('arvore', 'true');
-      const res = await axios.get(
-        `${apiUrl}/procedure-groups/integra-sus/groups${params.toString() ? `?${params.toString()}` : ''}`,
-        { headers: { Authorization: `Bearer ${token}` } }
+      const res = await api.get(
+        `/procedure-groups/integra-sus/groups${params.toString() ? `?${params.toString()}` : ''}`
       );
       return res.data;
     },
@@ -287,9 +262,8 @@ export const useIntegraSusGroupSubgroups = (grupoCodigo?: string, search?: strin
     queryFn: async () => {
       const params = new URLSearchParams();
       if (search) params.append('search', search);
-      const res = await axios.get(
-        `${apiUrl}/procedure-groups/integra-sus/groups/${grupoCodigo}/subgroups${params.toString() ? `?${params.toString()}` : ''}`,
-        { headers: { Authorization: `Bearer ${token}` } }
+      const res = await api.get(
+        `/procedure-groups/integra-sus/groups/${grupoCodigo}/subgroups${params.toString() ? `?${params.toString()}` : ''}`
       );
       return res.data;
     },
@@ -307,9 +281,8 @@ export const useIntegraSusSubgroupProcedures = (
   return useQuery<any[]>({
     queryKey: ['integra-sus-subgroup-procedures', grupoCodigo, subgrupoCodigo],
     queryFn: async () => {
-      const res = await axios.get(
-        `${apiUrl}/procedure-groups/integra-sus/groups/${grupoCodigo}/subgroups/${subgrupoCodigo}/procedimentos`,
-        { headers: { Authorization: `Bearer ${token}` } }
+      const res = await api.get(
+        `/procedure-groups/integra-sus/groups/${grupoCodigo}/subgroups/${subgrupoCodigo}/procedimentos`
       );
       return res.data;
     },
@@ -318,7 +291,6 @@ export const useIntegraSusSubgroupProcedures = (
 };
 
 export const useImportProcedureGroupFromIntegraSus = () => {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation<
@@ -334,9 +306,7 @@ export const useImportProcedureGroupFromIntegraSus = () => {
     }
   >({
     mutationFn: async (dto) => {
-      const response = await axios.post(`${apiUrl}/procedure-groups/import-integra-sus`, dto, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.post('/procedure-groups/import-integra-sus', dto);
       return response.data;
     },
     onSuccess: () => {
@@ -348,14 +318,11 @@ export const useImportProcedureGroupFromIntegraSus = () => {
 };
 
 export const useCreateProcedure = () => {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation<Procedure, Error, Partial<Procedure>>({
     mutationFn: async (data) => {
-      const response = await axios.post(`${apiUrl}/procedures`, data, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.post('/procedures', data);
       return response.data;
     },
     onSuccess: () => {
@@ -365,14 +332,11 @@ export const useCreateProcedure = () => {
 };
 
 export const useUpdateProcedure = () => {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation<Procedure, Error, { id: string; data: Partial<Procedure> }>({
     mutationFn: async ({ id, data }) => {
-      const response = await axios.put(`${apiUrl}/procedures/${id}`, data, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.put(`/procedures/${id}`, data);
       return response.data;
     },
     onSuccess: (data) => {
@@ -384,14 +348,11 @@ export const useUpdateProcedure = () => {
 };
 
 export const useDeleteProcedure = () => {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation<void, Error, string>({
     mutationFn: async (id) => {
-      await axios.delete(`${apiUrl}/procedures/${id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      await api.delete(`/procedures/${id}`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['procedures'] });
@@ -401,14 +362,11 @@ export const useDeleteProcedure = () => {
 };
 
 export const useToggleProcedureActive = () => {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation<void, Error, string>({
     mutationFn: async (id) => {
-      await axios.patch(`${apiUrl}/procedures/${id}/toggle-active`, {}, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      await api.patch(`/procedures/${id}/toggle-active`, {});
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['procedures'] });
@@ -423,8 +381,7 @@ export const useSearchIntegraSus = (search: string, enabled: boolean = false) =>
   return useQuery<any[]>({
     queryKey: ['integra-sus-search', search],
     queryFn: async () => {
-      const response = await axios.get(`${apiUrl}/procedures/integra-sus/search`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const response = await api.get('/procedures/integra-sus/search', {
         params: { search },
       });
       return response.data;
@@ -441,9 +398,7 @@ export const useProcedurePreparation = (procedureId: string) => {
   return useQuery<ProcedurePreparation | null>({
     queryKey: ['procedure-preparation', procedureId],
     queryFn: async () => {
-      const response = await axios.get(`${apiUrl}/procedures/${procedureId}/preparation`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.get(`/procedures/${procedureId}/preparation`);
       return response.data;
     },
     enabled: !!token && !!procedureId,
@@ -451,14 +406,11 @@ export const useProcedurePreparation = (procedureId: string) => {
 };
 
 export const useSaveProcedurePreparation = () => {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation<ProcedurePreparation, Error, { procedureId: string; data: Partial<ProcedurePreparation> }>({
     mutationFn: async ({ procedureId, data }) => {
-      const response = await axios.put(`${apiUrl}/procedures/${procedureId}/preparation`, data, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.put(`/procedures/${procedureId}/preparation`, data);
       return response.data;
     },
     onSuccess: (_, vars) => {
@@ -475,8 +427,7 @@ export const useExecutingOffers = (healthCenterId?: string, groupId?: string, in
   return useQuery<Procedure[]>({
     queryKey: ['executing-offers', healthCenterId, groupId, includeInactive],
     queryFn: async () => {
-      const response = await axios.get(`${apiUrl}/procedures/executing/${healthCenterId}`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const response = await api.get(`/procedures/executing/${healthCenterId}`, {
         params: {
           ...(groupId ? { groupId } : {}),
           ...(includeInactive ? { includeInactive: 'true' } : {}),
@@ -489,17 +440,14 @@ export const useExecutingOffers = (healthCenterId?: string, groupId?: string, in
 };
 
 export const useUpdateExecutingOffer = () => {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation<any, Error, { healthCenterId: string; procedureId: string; monthlyQuantity: number; isOffered: boolean }>({
     mutationFn: async ({ healthCenterId, procedureId, monthlyQuantity, isOffered }) => {
-      const response = await axios.put(`${apiUrl}/procedures/executing/${healthCenterId}`, {
+      const response = await api.put(`/procedures/executing/${healthCenterId}`, {
         procedureId,
         monthlyQuantity,
         isOffered,
-      }, {
-        headers: { Authorization: `Bearer ${token}` },
       });
       return response.data;
     },
@@ -521,8 +469,7 @@ export const useProcedureQuotasMatrix = (
   return useQuery<QuotaMatrixResponse>({
     queryKey: ['procedures-quotas-matrix', executingHealthCenterId, procedureId, procedureGroupId],
     queryFn: async () => {
-      const response = await axios.get(`${apiUrl}/procedures/quotas/matrix`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const response = await api.get('/procedures/quotas/matrix', {
         params: {
           executingHealthCenterId,
           ...(procedureGroupId ? { procedureGroupId } : { procedureId }),
@@ -535,7 +482,6 @@ export const useProcedureQuotasMatrix = (
 };
 
 export const useAutoDistributeQuotas = () => {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation<
@@ -550,9 +496,7 @@ export const useAutoDistributeQuotas = () => {
     }
   >({
     mutationFn: async (payload) => {
-      const response = await axios.post(`${apiUrl}/procedures/quotas/distribute-auto`, payload, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.post('/procedures/quotas/distribute-auto', payload);
       return response.data;
     },
     onSuccess: (data) => {
@@ -566,7 +510,6 @@ export const useAutoDistributeQuotas = () => {
 };
 
 export const useRebalanceQuotas = () => {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation<
@@ -582,9 +525,7 @@ export const useRebalanceQuotas = () => {
     }
   >({
     mutationFn: async (payload) => {
-      const response = await axios.put(`${apiUrl}/procedures/quotas/rebalance`, payload, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.put('/procedures/quotas/rebalance', payload);
       return response.data;
     },
     onSuccess: (data) => {
@@ -597,7 +538,6 @@ export const useRebalanceQuotas = () => {
 };
 
 export const useUpdateExecutingGroupOffer = () => {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation<
@@ -612,9 +552,7 @@ export const useUpdateExecutingGroupOffer = () => {
     }
   >({
     mutationFn: async ({ healthCenterId, ...data }) => {
-      const response = await axios.put(`${apiUrl}/procedures/executing-group/${healthCenterId}`, data, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.put(`/procedures/executing-group/${healthCenterId}`, data);
       return response.data;
     },
     onSuccess: (_, vars) => {
@@ -628,14 +566,11 @@ export const useUpdateExecutingGroupOffer = () => {
 };
 
 export const useSyncSisregCatalog = () => {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation<any, Error, { cpf: string }>({
     mutationFn: async ({ cpf }) => {
-      const response = await axios.post(`${apiUrl}/sisreg/sync-catalog`, { cpf }, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.post('/sisreg/sync-catalog', { cpf });
       return response.data;
     },
     onSuccess: () => {
@@ -695,8 +630,6 @@ export interface ReallocationHistoryItem {
 }
 
 export const usePreviewReallocateIdleQuotas = () => {
-  const token = useAuthStore((state) => state.token);
-
   return useMutation<
     ReallocateIdleResult,
     Error,
@@ -709,16 +642,13 @@ export const usePreviewReallocateIdleQuotas = () => {
     }
   >({
     mutationFn: async (payload) => {
-      const response = await axios.post(`${apiUrl}/procedures/quotas/reallocate-idle/preview`, payload, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.post('/procedures/quotas/reallocate-idle/preview', payload);
       return response.data;
     },
   });
 };
 
 export const useExecuteReallocateIdleQuotas = () => {
-  const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
 
   return useMutation<
@@ -734,9 +664,7 @@ export const useExecuteReallocateIdleQuotas = () => {
     }
   >({
     mutationFn: async (payload) => {
-      const response = await axios.post(`${apiUrl}/procedures/quotas/reallocate-idle`, payload, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.post('/procedures/quotas/reallocate-idle', payload);
       return response.data;
     },
     onSuccess: (_, vars) => {
@@ -760,9 +688,7 @@ export const useIdleReallocationHistory = (executingHealthCenterId?: string, lim
       if (executingHealthCenterId) params.append('executingHealthCenterId', executingHealthCenterId);
       if (limit) params.append('limit', String(limit));
 
-      const response = await axios.get(`${apiUrl}/procedures/quotas/reallocate-idle/history?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.get(`/procedures/quotas/reallocate-idle/history?${params.toString()}`);
       return response.data;
     },
     enabled: !!token,

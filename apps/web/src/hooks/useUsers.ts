@@ -1,8 +1,6 @@
-import { useMutation } from '@tanstack/react-query';
-import axios from 'axios';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import api from '../services/api';
 import { useAuthStore } from '../store/useAuthStore';
-
-const apiUrl = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3000';
 
 export interface UpdateProfileInput {
  name?: string;
@@ -14,7 +12,6 @@ export interface UpdateProfileInput {
 }
 
 export const useUpdateProfile = () => {
- const token = useAuthStore((state) => state.token);
  const updateUser = useAuthStore((state) => state.updateUser);
 
  return useMutation({
@@ -27,9 +24,8 @@ export const useUpdateProfile = () => {
  if (input.sisregUsername !== undefined) formData.append('sisregUsername', input.sisregUsername);
  if (input.sisregPassword) formData.append('sisregPassword', input.sisregPassword);
 
- const response = await axios.put(`${apiUrl}/users/profile`, formData, {
+ const response = await api.put('/users/profile', formData, {
  headers: {
- Authorization: `Bearer ${token}`,
  'Content-Type': 'multipart/form-data',
  },
  });
@@ -80,22 +76,16 @@ export interface UserList {
 }
 
 export const useUsers = () => {
- const token = useAuthStore((state) => state.token);
- return import('@tanstack/react-query').then(({ useQuery }) => 
- useQuery({
+ return import('@tanstack/react-query').then(({ useQuery: dynamicUseQuery }) => 
+ dynamicUseQuery({
  queryKey: ['users'],
  queryFn: async () => {
- const { data } = await axios.get(`${apiUrl}/users`, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const { data } = await api.get('/users');
  return data as UserList[];
  },
  })
  );
 };
-
-// Create a synchronous version since it's cleaner to use useQuery directly
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 export const useUsersQuery = (includeInactive: boolean = false) => {
  const token = useAuthStore((state) => state.token);
@@ -105,11 +95,10 @@ export const useUsersQuery = (includeInactive: boolean = false) => {
  const params = new URLSearchParams();
  if (includeInactive) params.append('includeInactive', 'true');
  
- const { data } = await axios.get(`${apiUrl}/users${params.toString() ? `?${params.toString()}` : ''}`, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const { data } = await api.get(`/users${params.toString() ? `?${params.toString()}` : ''}`);
  return data as UserList[];
  },
+ enabled: !!token,
  });
 };
 
@@ -119,12 +108,10 @@ export const useUser = (id?: string) => {
  queryKey: ['users', id],
  queryFn: async () => {
  if (!id) return null;
- const { data } = await axios.get(`${apiUrl}/users/${id}`, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const { data } = await api.get(`/users/${id}`);
  return data;
  },
- enabled: !!id,
+ enabled: !!token && !!id,
  });
 };
 
@@ -133,11 +120,10 @@ export const usePermissions = () => {
  return useQuery({
  queryKey: ['permissions'],
  queryFn: async () => {
- const { data } = await axios.get(`${apiUrl}/permissions`, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const { data } = await api.get('/permissions');
  return data as { id: string; name: string; description: string }[];
  },
+ enabled: !!token,
  });
 };
 
@@ -146,9 +132,7 @@ export const useProfiles = () => {
  return useQuery({
  queryKey: ['profiles'],
  queryFn: async () => {
- const { data } = await axios.get(`${apiUrl}/profiles`, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const { data } = await api.get('/profiles');
  return data as { 
  id: string; 
  name: string; 
@@ -156,18 +140,16 @@ export const useProfiles = () => {
  profilePermissions: { permissionId: string, permission: { id: string, name: string } }[] 
  }[];
  },
+ enabled: !!token,
  });
 };
 
 export const useCreateUser = () => {
- const token = useAuthStore((state) => state.token);
  const queryClient = useQueryClient();
 
  return useMutation({
  mutationFn: async (userData: any) => {
- const { data } = await axios.post(`${apiUrl}/users`, userData, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const { data } = await api.post('/users', userData);
  return data;
  },
  onSuccess: () => {
@@ -177,14 +159,11 @@ export const useCreateUser = () => {
 };
 
 export const useUpdateUser = () => {
- const token = useAuthStore((state) => state.token);
  const queryClient = useQueryClient();
 
  return useMutation({
  mutationFn: async ({ id, ...userData }: { id: string } & any) => {
- const { data } = await axios.put(`${apiUrl}/users/${id}`, userData, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const { data } = await api.put(`/users/${id}`, userData);
  return data;
  },
  onSuccess: (_, variables) => {
@@ -195,14 +174,11 @@ export const useUpdateUser = () => {
 };
 
 export const useDeleteUser = () => {
- const token = useAuthStore((state) => state.token);
  const queryClient = useQueryClient();
 
  return useMutation({
  mutationFn: async (id: string) => {
- const { data } = await axios.delete(`${apiUrl}/users/${id}`, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const { data } = await api.delete(`/users/${id}`);
  return data;
  },
  onSuccess: () => {
@@ -212,14 +188,11 @@ export const useDeleteUser = () => {
 };
 
 export const useToggleUserActive = () => {
- const token = useAuthStore((state) => state.token);
  const queryClient = useQueryClient();
 
  return useMutation({
  mutationFn: async (id: string) => {
- const { data } = await axios.patch(`${apiUrl}/users/${id}/toggle-active`, {}, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const { data } = await api.patch(`/users/${id}/toggle-active`, {});
  return data;
  },
  onSuccess: () => {

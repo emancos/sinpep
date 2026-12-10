@@ -1,9 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import axios from 'axios';
+import api from '../services/api';
 import { useAuthStore } from '../store/useAuthStore';
 import { toast } from 'sonner';
-
-const apiUrl = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3000';
 
 export interface BpaRecord {
   id?: string;
@@ -88,10 +86,7 @@ export function useBpaRecords(params: {
   return useQuery<BpaRecordsResponse>({
     queryKey: ['bpa-records', params],
     queryFn: async () => {
-      const res = await axios.get(`${apiUrl}/bpa/records`, {
-        params,
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.get('/bpa/records', { params });
       return res.data;
     },
     enabled: Boolean(token && params.competencia),
@@ -105,10 +100,7 @@ export function useBpaBatches(params?: { competencia?: string; unitId?: string }
   return useQuery<BpaBatch[]>({
     queryKey: ['bpa-batches', params],
     queryFn: async () => {
-      const res = await axios.get(`${apiUrl}/bpa/batches`, {
-        params,
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.get('/bpa/batches', { params });
       return res.data;
     },
     enabled: Boolean(token),
@@ -117,14 +109,11 @@ export function useBpaBatches(params?: { competencia?: string; unitId?: string }
 
 export function useBpaActions() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((s) => s.token);
 
   // 1. Exportar TXT
   const exportTxtMutation = useMutation({
     mutationFn: async (payload: { competencia: string; unitId: string; records: BpaRecord[] }) => {
-      const res = await axios.post(`${apiUrl}/bpa/export-txt`, payload, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.post('/bpa/export-txt', payload);
       return res.data;
     },
     onSuccess: (data) => {
@@ -147,8 +136,7 @@ export function useBpaActions() {
   // 2. Exportar PDF Oficial
   const exportPdfMutation = useMutation({
     mutationFn: async (payload: { records: BpaRecord[]; competencia: string; unit: string }) => {
-      const res = await axios.post(`${apiUrl}/bpa/export-pdf`, payload, {
-        headers: { Authorization: `Bearer ${token}` },
+      const res = await api.post('/bpa/export-pdf', payload, {
         responseType: 'blob',
       });
       return res;
@@ -179,9 +167,7 @@ export function useBpaActions() {
       fileContent: string;
       metadata?: any;
     }) => {
-      const res = await axios.post(`${apiUrl}/bpa/batches`, payload, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.post('/bpa/batches', payload);
       return res.data;
     },
     onSuccess: () => {
@@ -196,8 +182,7 @@ export function useBpaActions() {
   // 4. Download de Lote Arquivado
   const downloadBatch = async (batch: BpaBatch) => {
     try {
-      const res = await axios.get(`${apiUrl}/bpa/batches/${batch.id}/download`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const res = await api.get(`/bpa/batches/${batch.id}/download`, {
         responseType: 'blob',
       });
       const blob = new Blob([res.data], { type: 'text/plain;charset=utf-8' });
@@ -218,9 +203,7 @@ export function useBpaActions() {
   // 5. Excluir Lote Arquivado
   const deleteBatchMutation = useMutation({
     mutationFn: async (batchId: string) => {
-      const res = await axios.delete(`${apiUrl}/bpa/batches/${batchId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.delete(`/bpa/batches/${batchId}`);
       return res.data;
     },
     onSuccess: () => {

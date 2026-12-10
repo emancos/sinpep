@@ -1,8 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import axios from 'axios';
+import api from '../services/api';
 import { useAuthStore } from '../store/useAuthStore';
-
-const apiUrl = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3000';
 
 export interface Doctor {
   id: string;
@@ -53,12 +51,10 @@ export function useDoctors(params?: any) {
   return useQuery({
     queryKey: ['doctors', params],
     queryFn: async () => {
-      const { data } = await axios.get<{ data: Doctor[]; total: number }>(`${apiUrl}/doctors`, {
-        params,
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const { data } = await api.get<{ data: Doctor[]; total: number }>('/doctors', { params });
       return data;
     },
+    enabled: !!token,
   });
 }
 
@@ -68,12 +64,10 @@ export function useDoctor(id?: string) {
     queryKey: ['doctors', id],
     queryFn: async () => {
       if (!id) return null;
-      const { data } = await axios.get<Doctor>(`${apiUrl}/doctors/${id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const { data } = await api.get<Doctor>(`/doctors/${id}`);
       return data;
     },
-    enabled: !!id,
+    enabled: !!token && !!id,
   });
 }
 
@@ -85,9 +79,7 @@ export function useCurrentDoctor() {
     queryFn: async () => {
       if (!token || !user?.id) return null;
       try {
-        const { data } = await axios.get<Doctor | null>(`${apiUrl}/doctors/me`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
+        const { data } = await api.get<Doctor | null>('/doctors/me');
         return data || null;
       } catch {
         return null;
@@ -100,12 +92,9 @@ export function useCurrentDoctor() {
 
 export function useCreateDoctor() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
   return useMutation({
     mutationFn: async (data: Partial<Doctor> & { specialties?: string[] }) => {
-      const res = await axios.post(`${apiUrl}/doctors`, data, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await api.post('/doctors', data);
       return res.data;
     },
     onSuccess: () => {
@@ -116,12 +105,9 @@ export function useCreateDoctor() {
 
 export function useUpdateDoctor() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
   return useMutation({
     mutationFn: async ({ id, ...data }: Partial<Doctor> & { id: string; specialties?: string[] }) => {
-      const res = await axios.patch(`${apiUrl}/doctors/${id}`, data, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await api.patch(`/doctors/${id}`, data);
       return res.data;
     },
     onSuccess: () => {
@@ -132,12 +118,9 @@ export function useUpdateDoctor() {
 
 export function useToggleDoctorActive() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
   return useMutation({
     mutationFn: async (id: string) => {
-      const res = await axios.patch(`${apiUrl}/doctors/${id}/toggle-active`, {}, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await api.patch(`/doctors/${id}/toggle-active`, {});
       return res.data;
     },
     onSuccess: () => {
@@ -148,12 +131,9 @@ export function useToggleDoctorActive() {
 
 export function useDeleteDoctor() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
   return useMutation({
     mutationFn: async (id: string) => {
-      const res = await axios.delete(`${apiUrl}/doctors/${id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await api.delete(`/doctors/${id}`);
       return res.data;
     },
     onSuccess: () => {

@@ -1,9 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import axios from 'axios';
+import api from '../services/api';
 import { useAuthStore } from '../store/useAuthStore';
 import type { PaginationParams, PaginatedResponse } from './types';
-
-const apiUrl = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3000';
 
 export interface HealthCenter {
     id: string;
@@ -25,12 +23,7 @@ export const useHealthCenters = (params: PaginationParams, options?: { enabled?:
     return useQuery<PaginatedResponse<HealthCenter>>({
         queryKey: ['health-centers', params],
         queryFn: async () => {
-            const response = await axios.get(`${apiUrl}/health-centers`, {
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                },
-                params,
-            });
+            const response = await api.get('/health-centers', { params });
             return response.data;
         },
         enabled: !!token && (options?.enabled ?? true),
@@ -39,14 +32,11 @@ export const useHealthCenters = (params: PaginationParams, options?: { enabled?:
 };
 
 export const useDeleteHealthCenter = () => {
-    const token = useAuthStore((state) => state.token);
     const queryClient = useQueryClient();
 
     return useMutation<void, Error, string>({
         mutationFn: async (id) => {
-            await axios.delete(`${apiUrl}/health-centers/${id}`, {
-                headers: { Authorization: `Bearer ${token}` },
-            });
+            await api.delete(`/health-centers/${id}`);
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['health-centers'] });
@@ -62,11 +52,7 @@ export const useHealthCenter = (id: string) => {
     return useQuery<HealthCenter & { healthAgents: any[]; patients: any[] }>({
         queryKey: ['health-centers', id],
         queryFn: async () => {
-            const response = await axios.get(`${apiUrl}/health-centers/${id}`, {
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                },
-            });
+            const response = await api.get(`/health-centers/${id}`);
             return response.data;
         },
         enabled: !!token && !!id,
@@ -74,16 +60,11 @@ export const useHealthCenter = (id: string) => {
 };
 
 export const useCreateHealthCenter = () => {
-    const token = useAuthStore((state) => state.token);
     const queryClient = useQueryClient();
 
     return useMutation<HealthCenter, Error, Partial<HealthCenter>>({
         mutationFn: async (data) => {
-            const response = await axios.post(`${apiUrl}/health-centers`, data, {
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                },
-            });
+            const response = await api.post('/health-centers', data);
             return response.data;
         },
         onSuccess: () => {
@@ -93,16 +74,11 @@ export const useCreateHealthCenter = () => {
 };
 
 export const useUpdateHealthCenter = () => {
-    const token = useAuthStore((state) => state.token);
     const queryClient = useQueryClient();
 
     return useMutation<HealthCenter, Error, { id: string; data: Partial<HealthCenter> }>({
         mutationFn: async ({ id, data }) => {
-            const response = await axios.put(`${apiUrl}/health-centers/${id}`, data, {
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                },
-            });
+            const response = await api.put(`/health-centers/${id}`, data);
             return response.data;
         },
         onSuccess: (_, { id }) => {
@@ -113,14 +89,11 @@ export const useUpdateHealthCenter = () => {
 };
 
 export const useToggleHealthCenterActive = () => {
-    const token = useAuthStore((state) => state.token);
     const queryClient = useQueryClient();
 
     return useMutation<void, Error, string>({
         mutationFn: async (id: string) => {
-            await axios.patch(`${apiUrl}/health-centers/${id}/toggle-active`, {}, {
-                headers: { Authorization: `Bearer ${token}` },
-            });
+            await api.patch(`/health-centers/${id}/toggle-active`, {});
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['health-centers'] });
