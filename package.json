@@ -27,7 +27,7 @@
   "overrides": {
     "esbuild": "^0.25.0",
     "ts-jest": {
-      "jest": "$jest"
+      "jest": "^29.5.0"
     }
   },
   "allowScripts": {
