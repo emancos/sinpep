@@ -1,4 +1,5 @@
-FROM node:24-alpine AS builder
+# Compilação TypeScript/NestJS nativa na arquitetura do runner (x86_64, sem QEMU)
+FROM --platform=$BUILDPLATFORM node:22-alpine AS builder
 
 WORKDIR /app
 
@@ -8,37 +9,35 @@ COPY turbo.json ./
 COPY apps/api/package*.json ./apps/api/
 COPY apps/web/package*.json ./apps/web/
 
-# Instala dependências com retries resilientes a falhas de rede (ECONNRESET)
-RUN npm ci --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 || npm ci --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
+# Instala somente o workspace da API (evita baixar dependências do frontend)
+RUN npm ci --workspace=sinpep-api --include-workspace-root --no-audit --no-fund \
+    --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
 
-# Copia o código-fonte da API
+# Copia o código-fonte da API e faz o build de produção
 COPY apps/api ./apps/api/
-
-# Garante diretório apps/api/node_modules mesmo quando 100% hoisted
-RUN mkdir -p /app/apps/api/node_modules
-
-# Build de produção da API via Turborepo (nome do workspace: sinpep-api)
 RUN npx turbo run build --filter=sinpep-api
 
-# Estágio de Produção
-FROM node:24-alpine AS runner
+# Estágio de Produção (target platform: linux/arm64 com Node 22 LTS, estável no QEMU)
+FROM node:22-alpine AS runner
 
 WORKDIR /app
 ENV NODE_ENV=production
 
-# Copia dependências e manifestos do monorepo
+# Instala somente dependências da API na arquitetura alvo (linux/arm64: bcrypt, esbuild/tsx, drizzle-kit)
 COPY package*.json ./
-COPY --from=builder /app/node_modules ./node_modules
+COPY apps/api/package*.json ./apps/api/
+COPY apps/web/package*.json ./apps/web/
+
+RUN npm ci --workspace=sinpep-api --include-workspace-root --no-audit --no-fund \
+    --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
 
 # Copia artefatos compilados e arquivos do Drizzle necessários para sincronização do banco
-COPY --from=builder /app/apps/api/package*.json ./apps/api/
 COPY --from=builder /app/apps/api/tsconfig*.json ./apps/api/
 COPY --from=builder /app/apps/api/drizzle.config.ts ./apps/api/
 COPY --from=builder /app/apps/api/drizzle ./apps/api/drizzle
 COPY --from=builder /app/apps/api/src/database/schema.ts ./apps/api/src/database/schema.ts
 COPY --from=builder /app/apps/api/scripts/ensure-db.ts ./apps/api/scripts/ensure-db.ts
 COPY --from=builder /app/apps/api/dist ./apps/api/dist
-COPY --from=builder /app/apps/api/node_modules ./apps/api/node_modules
 
 WORKDIR /app/apps/api
 
