@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import api from '../services/api';
+import { queryEsusOpenSearch } from '../services/esusClient';
 import { useAuthStore } from '../store/useAuthStore';
 
 export interface ProcedureGroupItem {
@@ -281,6 +282,9 @@ export interface ScheduleConflictCheckResult {
 
 export function useCheckScheduleConflicts(params: {
   doctorId?: string;
+  doctorName?: string;
+  doctorCns?: string;
+  doctorCpf?: string;
   startDate?: string;
   endDate?: string;
   startTime?: string;
@@ -301,16 +305,44 @@ export function useCheckScheduleConflicts(params: {
   return useQuery<ScheduleConflictCheckResult>({
     queryKey: ['schedule-conflicts', params],
     queryFn: async () => {
-      const res = await api.get('/schedules/check-conflicts', {
-        params: {
-          doctorId: params.doctorId,
-          startDate: params.startDate,
-          endDate: params.endDate,
-          startTime: params.startTime,
-          endTime: params.endTime,
-          daysOfWeek: params.daysOfWeek?.join(','),
-          excludeScheduleId: params.excludeScheduleId,
-        },
+      let esusHits: any[] = [];
+      const queryTerms: any[] = [];
+      if (params.doctorCns) queryTerms.push({ term: { nuCnsProfissionalExecutante: params.doctorCns } });
+      if (params.doctorCpf) queryTerms.push({ term: { nuCpfProfissionalExecutante: params.doctorCpf } });
+      if (params.doctorName) queryTerms.push({ match_phrase: { noProfissionalExecutante: params.doctorName } });
+
+      if (queryTerms.length > 0 && params.startDate && params.endDate) {
+        try {
+          const esusData = await queryEsusOpenSearch<{ hits?: { hits?: any[] } }>(
+            {
+              size: 200,
+              query: {
+                bool: {
+                  must: [
+                    { bool: { should: queryTerms, minimum_should_match: 1 } },
+                    { range: { dtMarcacao: { gte: params.startDate, lte: params.endDate, format: 'yyyy-MM-dd' } } },
+                  ],
+                },
+              },
+            },
+            'schedules',
+            { timeout: 5000 },
+          );
+          esusHits = Array.isArray(esusData?.hits?.hits) ? esusData.hits.hits : [];
+        } catch {
+          esusHits = [];
+        }
+      }
+
+      const res = await api.post('/schedules/check-conflicts', {
+        doctorId: params.doctorId,
+        startDate: params.startDate,
+        endDate: params.endDate,
+        startTime: params.startTime,
+        endTime: params.endTime,
+        daysOfWeek: params.daysOfWeek,
+        excludeScheduleId: params.excludeScheduleId,
+        esusHits,
       });
       return res.data;
     },

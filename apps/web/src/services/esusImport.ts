@@ -1,4 +1,5 @@
 import api from './api';
+import { queryEsusOpenSearch } from './esusClient';
 
 export interface EsusConfigResponse {
   defaultStartDate: string;
@@ -192,12 +193,11 @@ export const esusImportService = {
   },
 
   /**
-   * Executa a consulta ao OpenSearch do e-SUS via proxy seguro do backend
-   * (mantendo as credenciais estritamente no servidor).
+   * Executa a consulta ao OpenSearch do e-SUS diretamente do navegador usando
+   * credenciais efêmeras em RAM (contornando bloqueios de IP da VPS no DATASUS).
    */
   async queryOpenSearch(body: any): Promise<any> {
-    const res = await api.post('/regulation/esus-import/query', body);
-    return res.data;
+    return queryEsusOpenSearch(body, 'import');
   },
 
   /**

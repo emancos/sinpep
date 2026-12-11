@@ -109,8 +109,10 @@ export const CreateOrEditSchedule: React.FC = () => {
   const { data: existingSchedule, isLoading: isLoadingExisting } = useSchedule(id || '');
 
   // Verificação em tempo real de conflitos no SINPeP e compromissos no e-SUS Regulação
+  const selectedDoctorOption = deps?.doctors?.find((d) => d.id === doctorId);
   const { data: conflictData, isLoading: isLoadingConflicts } = useCheckScheduleConflicts({
     doctorId: doctorId || undefined,
+    doctorName: selectedDoctorOption?.name || undefined,
     startDate: startDate || undefined,
     endDate: endDate || undefined,
     startTime: startTime || undefined,
