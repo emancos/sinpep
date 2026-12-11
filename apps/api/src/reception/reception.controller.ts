@@ -20,6 +20,22 @@ export class ReceptionController {
     return this.receptionService.getEsusSchedule(date, cnes, includeMeta === 'true');
   }
 
+  @Post('schedule')
+  @Permissions('schedules:read')
+  async postSchedule(
+    @Body('date') date: string,
+    @Body('cnes') cnes: string,
+    @Body('includeMeta') includeMeta?: boolean | string,
+    @Body('esusHits') esusHits?: any[],
+  ) {
+    return this.receptionService.getEsusSchedule(
+      date,
+      cnes,
+      includeMeta === true || includeMeta === 'true',
+      esusHits,
+    );
+  }
+
   @Post('enqueue')
   @UseGuards(NonDoctorGuard)
   @Permissions('schedules:book')

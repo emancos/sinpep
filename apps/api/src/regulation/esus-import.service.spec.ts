@@ -208,4 +208,38 @@ describe('EsusImportService - Specialty and Doctor Import', () => {
       expect(deletedDoctorSpecialties.length).toBe(1);
     });
   });
+
+  describe('getClientCredentials', () => {
+    const originalBasicAuth = process.env.BASIC_AUTHENTICATION;
+    const originalEsusSecret = process.env.ESUS_API_SECRET;
+    const originalBasicUrl = process.env.BASIC_URL;
+
+    afterEach(() => {
+      process.env.BASIC_AUTHENTICATION = originalBasicAuth;
+      process.env.ESUS_API_SECRET = originalEsusSecret;
+      process.env.BASIC_URL = originalBasicUrl;
+    });
+
+    it('returns ephemeral client credentials with Basic prefix and 5m TTL', () => {
+      process.env.BASIC_URL = 'https://regulacao-api.saude.gov.br/regulacao-producao/_search';
+      process.env.BASIC_AUTHENTICATION = 'dGVzdDp0ZXN0';
+
+      const creds = service.getClientCredentials('user-1', 'import');
+
+      expect(creds).toEqual({
+        apiUrl: 'https://regulacao-api.saude.gov.br/regulacao-producao/_search',
+        authorization: 'Basic dGVzdDp0ZXN0',
+        expiresInMs: 300000,
+      });
+    });
+
+    it('throws BadGatewayException when credentials are missing', () => {
+      delete process.env.BASIC_AUTHENTICATION;
+      delete process.env.ESUS_API_SECRET;
+
+      expect(() => service.getClientCredentials('user-1', 'reception')).toThrow(
+        'Credenciais do e-SUS Regulação não configuradas no servidor.',
+      );
+    });
+  });
 });

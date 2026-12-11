@@ -641,8 +641,9 @@ export class SchedulesService {
     endTime: string;
     daysOfWeek: string[];
     excludeScheduleId?: string;
+    esusHits?: any[];
   }) {
-    const { doctorId, startDate, endDate, startTime, endTime, daysOfWeek, excludeScheduleId } = params;
+    const { doctorId, startDate, endDate, startTime, endTime, daysOfWeek, excludeScheduleId, esusHits } = params;
 
     const conflicts: Array<{
       source: 'SINPEP' | 'ESUS';
@@ -706,8 +707,11 @@ export class SchedulesService {
 
     // 2.3 Checagem de Conflitos / Agendamentos no e-SUS Regulação (Alerta Informativo)
     const esusMatches: any[] = [];
+    let resolvedEsusHits: any[] = [];
 
-    if (process.env.ESUS_API_SECRET && (doctor?.cns || doctor?.cpf || doctor?.user?.name)) {
+    if (Array.isArray(esusHits)) {
+      resolvedEsusHits = esusHits;
+    } else if (process.env.ESUS_API_SECRET && (doctor?.cns || doctor?.cpf || doctor?.user?.name)) {
       try {
         const queryTerms: any[] = [];
         if (doctor.cns) queryTerms.push({ term: { "nuCnsProfissionalExecutante": doctor.cns } });
@@ -739,30 +743,32 @@ export class SchedulesService {
           },
         );
 
-        const hits = esusRes.data?.hits?.hits || [];
-        for (const hit of hits) {
-          const src = hit._source;
-          const dtStr = src.dtMarcacao;
-          const hrStr = src.hrMarcacao || '07:00';
-          if (dtStr) {
-            const dt = new Date(`${dtStr}T00:00:00`);
-            const dayName = DAY_MAP[dt.getDay()];
-            if (daysOfWeek.length === 0 || daysOfWeek.includes(dayName)) {
-              const slotMins = this.timeToMinutes(hrStr);
-              if (slotMins >= newStartMins && slotMins < newEndMins) {
-                esusMatches.push({
-                  date: dtStr,
-                  time: hrStr,
-                  procedure: src.noProcedimentoInterno || 'CONSULTA',
-                  patient: src.pacienteNome,
-                  healthCenter: src.noEstabelecimentoExecutante,
-                });
-              }
-            }
-          }
-        }
+        resolvedEsusHits = esusRes.data?.hits?.hits || [];
       } catch (err: any) {
         // Falhas na consulta remota do e-SUS não bloqueiam o fluxo
+      }
+    }
+
+    for (const hit of resolvedEsusHits) {
+      const src = hit && typeof hit === 'object' && hit._source ? hit._source : hit;
+      if (!src) continue;
+      const dtStr = src.dtMarcacao;
+      const hrStr = src.hrMarcacao || '07:00';
+      if (dtStr) {
+        const dt = new Date(`${dtStr}T00:00:00`);
+        const dayName = DAY_MAP[dt.getDay()];
+        if (daysOfWeek.length === 0 || daysOfWeek.includes(dayName)) {
+          const slotMins = this.timeToMinutes(hrStr);
+          if (slotMins >= newStartMins && slotMins < newEndMins) {
+            esusMatches.push({
+              date: dtStr,
+              time: hrStr,
+              procedure: src.noProcedimentoInterno || 'CONSULTA',
+              patient: src.pacienteNome,
+              healthCenter: src.noEstabelecimentoExecutante,
+            });
+          }
+        }
       }
     }
 

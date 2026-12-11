@@ -6,10 +6,14 @@ import {
   Param,
   UseGuards,
   Req,
+  Res,
+  ForbiddenException,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { AuthGuard } from '@nestjs/passport';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { Permissions } from '../auth/decorators/permissions.decorator';
+import { RateLimit, RateLimitGuard } from '../common/guards/rate-limit.guard';
 import { EsusImportService, CreateImportJobDto, ProcessBatchDto } from './esus-import.service';
 
 @UseGuards(AuthGuard('jwt'), PermissionsGuard)
@@ -24,6 +28,39 @@ export class EsusImportController {
   @Permissions('regulation-operator:read')
   getConfig() {
     return this.esusImportService.getConfig();
+  }
+
+  /**
+   * 1.0 Emite credenciais efêmeras do e-SUS Regulação para consulta direta pelo navegador
+   * (armazenamento exclusivo em RAM com TTL curto, sem persistência em disco/localStorage).
+   */
+  @Post('client-credentials')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(20, 60_000)
+  getClientCredentials(
+    @Req() req: any,
+    @Res({ passthrough: true }) res: Response,
+    @Body('context') context?: string,
+  ) {
+    const allowedPermissions = [
+      'admin:access',
+      'regulation-operator:read',
+      'schedules:read',
+      'schedules:write',
+      'schedules:book',
+    ];
+    const userPermissions: string[] = Array.isArray(req?.user?.permissions)
+      ? req.user.permissions
+      : [];
+
+    if (!allowedPermissions.some((perm) => userPermissions.includes(perm))) {
+      throw new ForbiddenException('Sem permissão para acessar a integração com o e-SUS Regulação.');
+    }
+
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+
+    return this.esusImportService.getClientCredentials(req?.user?.id, context);
   }
 
   /**

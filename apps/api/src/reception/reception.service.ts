@@ -17,7 +17,7 @@ export class ReceptionService {
     private readonly eventsGateway: EventsGateway,
   ) {}
 
-  async getEsusSchedule(date: string, cnes: string, includeMeta = false): Promise<any> {
+  async getEsusSchedule(date: string, cnes: string, includeMeta = false, clientEsusHits?: any[]): Promise<any> {
     let records: any[] = [];
     const defaultCnes = (process.env.DEFAULT_EXECUTING_CNES || '2606712').replace(/\D/g, '');
     const normalizedCnes = (cnes || defaultCnes).replace(/\D/g, '');
@@ -37,8 +37,39 @@ export class ReceptionService {
       // Fallback silencioso caso o query builder não esteja mockado em testes
     }
 
-    // 1. Consulta registros remotos na API do e-SUS Regulação (se configurado)
-    if (process.env.ESUS_API_SECRET) {
+    // 1. Utiliza os hits do e-SUS enviados pelo navegador (quando disponíveis) ou consulta via API remota
+    if (Array.isArray(clientEsusHits)) {
+      records = clientEsusHits
+        .map((hit: any) => (hit && typeof hit === 'object' && hit._source ? hit._source : hit))
+        .filter(Boolean)
+        .map((src: any) => ({
+          ...src,
+          source: 'ESUS',
+        }));
+
+      for (const record of records) {
+        if (record.nuCnsProfissionalSolicitante && record.nuCpfProfissionalSolicitante) {
+          try {
+            await this.doctorsService.updateDoctorCpfAndCredentialsByCns(
+              record.nuCnsProfissionalSolicitante,
+              record.nuCpfProfissionalSolicitante
+            );
+          } catch (syncErr) {
+            console.error('[Auto-Doctor-Sync] Erro ao sincronizar CPF do médico solicitante:', syncErr);
+          }
+        }
+        if (record.nuCnsProfissionalExecutante && record.nuCpfProfissionalExecutante) {
+          try {
+            await this.doctorsService.updateDoctorCpfAndCredentialsByCns(
+              record.nuCnsProfissionalExecutante,
+              record.nuCpfProfissionalExecutante
+            );
+          } catch (syncErr) {
+            console.error('[Auto-Doctor-Sync] Erro ao sincronizar CPF do médico executante:', syncErr);
+          }
+        }
+      }
+    } else if (process.env.ESUS_API_SECRET) {
       try {
         const response = await axios.post(
           'https://regulacao-api.saude.gov.br/regulacao-producao/_search',

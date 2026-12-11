@@ -9,11 +9,12 @@ import { DatabaseModule } from '../database/database.module';
 import { StorageModule } from '../storage/storage.module';
 import { EventsModule } from '../events/events.module';
 import { IntegraSusModule } from '../integra-sus/integra-sus.module';
+import { RateLimitGuard } from '../common/guards/rate-limit.guard';
 
 @Module({
   imports: [DatabaseModule, StorageModule, EventsModule, IntegraSusModule],
   controllers: [RegulationController, AutoSchedulingController, EsusImportController],
-  providers: [RegulationService, AutoSchedulingService, EsusImportService],
+  providers: [RegulationService, AutoSchedulingService, EsusImportService, RateLimitGuard],
   exports: [RegulationService, AutoSchedulingService, EsusImportService],
 })
 export class RegulationModule {}

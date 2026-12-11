@@ -116,6 +116,45 @@ export class SchedulesController {
   }
 
   /**
+   * Checagem prévia de conflitos recebendo hits do e-SUS consultados pelo navegador
+   */
+  @Post('check-conflicts')
+  @Permissions('schedules:read', 'schedules:write')
+  async checkConflictsPost(
+    @Body()
+    body: {
+      doctorId?: string;
+      startDate?: string;
+      endDate?: string;
+      startTime?: string;
+      endTime?: string;
+      daysOfWeek?: string[] | string;
+      excludeScheduleId?: string;
+      esusHits?: any[];
+    },
+  ) {
+    if (!body?.doctorId || !body?.startDate || !body?.endDate || !body?.startTime || !body?.endTime) {
+      return { hasBlockingConflict: false, hasWarning: false, conflicts: [] };
+    }
+    const days = Array.isArray(body.daysOfWeek)
+      ? body.daysOfWeek.map((d) => String(d).trim()).filter(Boolean)
+      : typeof body.daysOfWeek === 'string'
+        ? body.daysOfWeek.split(',').map((d) => d.trim()).filter(Boolean)
+        : [];
+
+    return this.schedulesService.checkConflicts({
+      doctorId: body.doctorId,
+      startDate: body.startDate,
+      endDate: body.endDate,
+      startTime: body.startTime,
+      endTime: body.endTime,
+      daysOfWeek: days,
+      excludeScheduleId: body.excludeScheduleId,
+      esusHits: Array.isArray(body.esusHits) ? body.esusHits : undefined,
+    });
+  }
+
+  /**
    * Detalhes de uma agenda específica
    */
   @Get(':id')

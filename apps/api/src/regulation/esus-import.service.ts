@@ -224,6 +224,31 @@ export class EsusImportService {
   }
 
   /**
+   * Emite credenciais efêmeras do e-SUS Regulação para uso exclusivo em memória (RAM)
+   * no navegador do operador autenticado, contornando bloqueios de IP de nuvem/VPS.
+   */
+  getClientCredentials(userId?: string, context: string = 'general') {
+    const apiUrl =
+      process.env.BASIC_URL ||
+      process.env.ESUS_API_URL ||
+      'https://regulacao-api.saude.gov.br/regulacao-producao/_search';
+    const rawAuth = (process.env.BASIC_AUTHENTICATION || process.env.ESUS_API_SECRET || '').trim();
+
+    if (!rawAuth) {
+      throw new BadGatewayException('Credenciais do e-SUS Regulação não configuradas no servidor.');
+    }
+
+    const authorization = rawAuth.startsWith('Basic ') ? rawAuth : `Basic ${rawAuth}`;
+    this.logger.log(`[e-SUS Client Credentials] Emitido para userId=${userId || 'unknown'} context=${context}`);
+
+    return {
+      apiUrl,
+      authorization,
+      expiresInMs: 5 * 60 * 1000, // 5 minutos em RAM no navegador
+    };
+  }
+
+  /**
    * Proxy seguro server-side para consultas ao OpenSearch do e-SUS Regulação.
    * Mantém as credenciais estritamente no servidor sem expô-las ao navegador.
    */
@@ -252,7 +277,7 @@ export class EsusImportService {
       });
       return response.data;
     } catch (error: any) {
-      const status = error?.response?.status || 502;
+      const status = error?.response?.status || (error?.code === 'ECONNABORTED' ? 504 : 502);
       const msg = error?.message || 'Erro ao consultar o e-SUS Regulação';
       this.logger.error(`[e-SUS Proxy] Falha na consulta (${status}): ${msg}`);
       throw new BadGatewayException(`Falha na comunicação com o e-SUS Regulação (${status}).`);
