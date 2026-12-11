@@ -35,10 +35,16 @@ import { useCurrentDoctor } from '../hooks/useDoctors';
 import { SwitchProfileModal } from './SwitchProfileModal';
 import { SwitchHealthCenterModal } from './SwitchHealthCenterModal';
 import { CommandPalette } from './CommandPalette';
+import { ChangelogModal } from './ChangelogModal';
 import { APP_VERSION } from '../config/version';
+import {
+  registerChangelogAccessAndCheckBadge,
+  markChangelogAsClicked,
+} from '../config/changelog';
 
 export const Layout = () => {
   const {
+    token,
     user,
     permissions,
     activeProfile,
@@ -61,6 +67,24 @@ export const Layout = () => {
   const [isSwitchProfileOpen, setIsSwitchProfileOpen] = useState(false);
   const [isSwitchHealthCenterOpen, setIsSwitchHealthCenterOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const [isChangelogOpen, setIsChangelogOpen] = useState(false);
+  const [showNewVersionBadge, setShowNewVersionBadge] = useState(false);
+
+  // Registra acesso do usuário atual à versão e controla exibição do badge "Novo" (até 3 acessos ou clique)
+  useEffect(() => {
+    if (!user?.id) {
+      setShowNewVersionBadge(false);
+      return;
+    }
+    const shouldShow = registerChangelogAccessAndCheckBadge(user.id, APP_VERSION, token);
+    setShowNewVersionBadge(shouldShow);
+  }, [user?.id, token]);
+
+  const handleOpenChangelog = () => {
+    markChangelogAsClicked(user?.id, APP_VERSION);
+    setShowNewVersionBadge(false);
+    setIsChangelogOpen(true);
+  };
 
   // Atalho global Ctrl+K / Cmd+K para Busca Global (Command Palette)
   useEffect(() => {
@@ -258,7 +282,19 @@ export const Layout = () => {
 
         {/* Footer info in sidebar */}
         <div className={`p-4 border-t border-white/10 dark:border-[#002244]/50 text-xs flex flex-col gap-1 text-blue-200/70 text-center transition-all duration-300 shrink-0 ${isCollapsed ? 'hidden' : 'flex'}`}>
-          <span>v{APP_VERSION} &copy; {new Date().getFullYear()}</span>
+          <button
+            type="button"
+            onClick={handleOpenChangelog}
+            className="inline-flex items-center justify-center gap-1.5 text-blue-200/70 hover:text-white transition-colors cursor-pointer"
+            title="Clique para ver as novidades da versão"
+          >
+            <span>v{APP_VERSION} &copy; {new Date().getFullYear()}</span>
+            {showNewVersionBadge && (
+              <span className="px-1.5 py-0.5 text-[10px] font-bold leading-none rounded-full bg-emerald-400/20 text-emerald-300 border border-emerald-400/35">
+                Novo
+              </span>
+            )}
+          </button>
         </div>
       </aside>
 
@@ -357,6 +393,26 @@ export const Layout = () => {
             );
           })}
         </nav>
+
+        {/* Footer info in mobile sidebar */}
+        <div className="p-4 border-t border-white/10 dark:border-[#002244]/50 text-xs flex flex-col gap-1 text-blue-200/70 text-center shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              handleOpenChangelog();
+            }}
+            className="inline-flex items-center justify-center gap-1.5 text-blue-200/70 hover:text-white transition-colors cursor-pointer"
+            title="Clique para ver as novidades da versão"
+          >
+            <span>v{APP_VERSION} &copy; {new Date().getFullYear()}</span>
+            {showNewVersionBadge && (
+              <span className="px-1.5 py-0.5 text-[10px] font-bold leading-none rounded-full bg-emerald-400/20 text-emerald-300 border border-emerald-400/35">
+                Novo
+              </span>
+            )}
+          </button>
+        </div>
       </aside>
 
       {/* Main Container */}
@@ -574,6 +630,12 @@ export const Layout = () => {
         <CommandPalette
           isOpen={isCommandPaletteOpen}
           onClose={() => setIsCommandPaletteOpen(false)}
+        />
+
+        {/* Release Notes / Changelog Modal */}
+        <ChangelogModal
+          isOpen={isChangelogOpen}
+          onClose={() => setIsChangelogOpen(false)}
         />
 
         {/* Mobile Bottom Navigation */}
