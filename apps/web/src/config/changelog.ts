@@ -1,4 +1,4 @@
-export type ChangelogCategory = 'feat' | 'perf' | 'fix' | 'sec';
+export type ChangelogCategory = 'feat' | 'perf' | 'fix';
 
 export interface ChangelogItem {
   type: ChangelogCategory;
@@ -18,17 +18,15 @@ export const CHANGELOG_CATEGORY_LABELS: Record<ChangelogCategory, string> = {
   feat: 'Novidades',
   perf: 'Melhorias',
   fix: 'Correções',
-  sec: 'Segurança',
 };
 
 export const CHANGELOG_CATEGORY_SINGULAR: Record<ChangelogCategory, string> = {
   feat: 'Novidade',
   perf: 'Melhoria',
   fix: 'Correção',
-  sec: 'Segurança',
 };
 
-export const CHANGELOG_CATEGORY_ORDER: ChangelogCategory[] = ['feat', 'perf', 'fix', 'sec'];
+export const CHANGELOG_CATEGORY_ORDER: ChangelogCategory[] = ['feat', 'perf', 'fix'];
 
 export const MAX_UNSEEN_ACCESSES = 3;
 
@@ -36,7 +34,7 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
     version: '1.11.0',
     date: '11 de dezembro de 2026',
-    summary: 'Importação seletiva do e-SUS Regulação e integração direta pelo navegador com credenciais efêmeras.',
+    summary: 'Importação seletiva do e-SUS Regulação e sincronização otimizada.',
     items: [
       {
         type: 'feat',
@@ -46,46 +44,32 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
         module: 'Importação e-SUS',
       },
       {
-        type: 'feat',
-        title: 'Consulta direta ao e-SUS pelo navegador',
+        type: 'perf',
+        title: 'Sincronização direta com o e-SUS Regulação',
         description:
-          'Importação, Agenda & Recepção e checagem de conflitos em Escalas agora consultam o e-SUS diretamente pelo navegador usando credenciais temporárias em memória (TTL de 5 min), eliminando bloqueios de IP de nuvem.',
+          'Importação, Agenda & Recepção e checagem de conflitos em Escalas agora realizam a consulta diretamente pelo navegador, garantindo maior estabilidade e rapidez na comunicação com o e-SUS.',
         module: 'Regulação / Recepção / Escalas',
-      },
-      {
-        type: 'sec',
-        title: 'Credenciais efêmeras exclusivamente em RAM',
-        description:
-          'As credenciais temporárias nunca são gravadas em localStorage ou sessionStorage, contam com rate-limit, auditoria e são limpas automaticamente no logout.',
-        module: 'Segurança',
       },
     ],
   },
   {
     version: '1.10.0',
     date: '10 de dezembro de 2026',
-    summary: 'Migração de anexos para Bucket S3, monitoramento /health e endurecimento de produção.',
+    summary: 'Anexos mais rápidos em nuvem e melhorias de desempenho nas consultas.',
     items: [
       {
         type: 'perf',
-        title: 'Anexos médicos armazenados em Bucket S3',
+        title: 'Armazenamento otimizado de anexos médicos',
         description:
-          'Upload e visualização de anexos muito mais rápidos utilizando armazenamento S3, mantendo compatibilidade automática para anexos legados do Google Drive.',
+          'Upload e visualização de exames e anexos muito mais rápidos, mantendo compatibilidade com todos os arquivos anteriores.',
         module: 'Prontuário / Anexos',
       },
       {
         type: 'fix',
-        title: 'Cache de token na API Integra SUS (CNES/SIGTAP)',
+        title: 'Agilidade nas consultas de CNES e SIGTAP',
         description:
-          'Corrigido o cálculo de expiração do token para reaproveitar a autenticação em cache e reduzir o tempo de resposta nas consultas.',
+          'Corrigido o reaproveitamento de sessão nas consultas da API Integra SUS, reduzindo o tempo de carregamento ao buscar procedimentos e profissionais.',
         module: 'Integra SUS',
-      },
-      {
-        type: 'sec',
-        title: 'Endurecimento de produção e conformidade LGPD',
-        description:
-          'Removidos CPF e e-mail dos logs da API, configurado pool resiliente do PostgreSQL e adicionado endpoint de monitoramento /health.',
-        module: 'Infraestrutura / LGPD',
       },
     ],
   },

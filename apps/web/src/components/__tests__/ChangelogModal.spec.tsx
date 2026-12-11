@@ -20,10 +20,10 @@ const MOCK_RELEASES: ChangelogRelease[] = [
         module: 'Importação e-SUS',
       },
       {
-        type: 'sec',
-        title: 'Credenciais em RAM',
-        description: 'Sem persistência local.',
-        module: 'Segurança',
+        type: 'perf',
+        title: 'Sincronização otimizada',
+        description: 'Consulta direta mais rápida.',
+        module: 'Regulação',
       },
     ],
   },
@@ -88,16 +88,15 @@ describe('ChangelogModal (conditional category filters)', () => {
       />,
     );
 
-    // v1.11.0 possui apenas 'feat' (Novidades) e 'sec' (Segurança)
+    // v1.11.0 possui apenas 'feat' (Novidades) e 'perf' (Melhorias)
     expect(screen.getByRole('button', { name: 'Todas' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Novidades' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Segurança' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Melhorias' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Melhorias' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Correções' })).not.toBeInTheDocument();
 
-    // Filtrando por Segurança oculta o item de Novidades
-    fireEvent.click(screen.getByRole('button', { name: 'Segurança' }));
-    expect(screen.getByText('Credenciais em RAM')).toBeInTheDocument();
+    // Filtrando por Melhorias oculta o item de Novidades
+    fireEvent.click(screen.getByRole('button', { name: 'Melhorias' }));
+    expect(screen.getByText('Sincronização otimizada')).toBeInTheDocument();
     expect(screen.queryByText('Importação Seletiva')).not.toBeInTheDocument();
   });
 
