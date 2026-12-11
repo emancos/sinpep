@@ -104,9 +104,18 @@ export interface CreateImportJobDto {
   totalRecordsFound?: number;
 }
 
+export interface EsusImportEntitiesSelection {
+  patients: boolean;
+  doctors: boolean;
+  procedures: boolean;
+  requests: boolean;
+  healthCenters: boolean;
+}
+
 export interface ProcessBatchDto {
   jobId?: string;
   hits: Array<{ _id: string; _source: EsusDocSource }>;
+  entities?: Partial<EsusImportEntitiesSelection>;
 }
 
 /**
@@ -388,8 +397,21 @@ export class EsusImportService {
         requestsCreated: 0,
         requestsUpdated: 0,
         requestsSkippedStatus: 0,
+        healthCentersCreated: 0,
+        proceduresCreated: 0,
+        doctorsProcessed: 0,
       };
     }
+
+    const requested = dto.entities;
+    const importRequests = requested?.requests ?? true;
+    const effectiveEntities: EsusImportEntitiesSelection = {
+      requests: importRequests,
+      patients: importRequests ? true : (requested?.patients ?? true),
+      procedures: importRequests ? true : (requested?.procedures ?? true),
+      doctors: requested?.doctors ?? true,
+      healthCenters: requested?.healthCenters ?? true,
+    };
 
     let patientsCreated = 0;
     let patientsUpdated = 0;
@@ -397,6 +419,9 @@ export class EsusImportService {
     let requestsCreated = 0;
     let requestsUpdated = 0;
     let requestsSkippedStatus = 0;
+    let healthCentersCreated = 0;
+    let proceduresCreated = 0;
+    const processedDoctorIds = new Set<string>();
 
     // Cache local de unidades de saúde, procedimentos e grupos durante este lote
     const healthCenterCache = new Map<string, string>(); // cnes -> id
@@ -415,39 +440,42 @@ export class EsusImportService {
     const doctorCache = new Map<string, string>();
     const cnesDoctorCache = new Map<string, { healthCenterId?: string; specialtyIds: string[] }>();
 
-    // Busca perfil de Médico
-    let [medicoProfile] = await this.db
-      .select({ id: schema.profiles.id })
-      .from(schema.profiles)
-      .where(or(
-        eq(schema.profiles.name, 'Médico'),
-        eq(schema.profiles.name, 'Medico'),
-        ilike(schema.profiles.name, '%médico%'),
-        ilike(schema.profiles.name, '%medico%')
-      ))
-      .limit(1);
+    // Busca perfil de Médico somente quando a importação de médicos estiver ativa
+    let medicoProfileId: string | null = null;
+    if (effectiveEntities.doctors) {
+      let [medicoProfile] = await this.db
+        .select({ id: schema.profiles.id })
+        .from(schema.profiles)
+        .where(or(
+          eq(schema.profiles.name, 'Médico'),
+          eq(schema.profiles.name, 'Medico'),
+          ilike(schema.profiles.name, '%médico%'),
+          ilike(schema.profiles.name, '%medico%')
+        ))
+        .limit(1);
 
-    if (!medicoProfile) {
-      const [newProf] = await this.db
-        .insert(schema.profiles)
-        .values({
-          id: crypto.randomUUID(),
-          name: 'Médico',
-          description: 'Acesso às rotinas clínicas (prontuários, pacientes e consulta de procedimentos)',
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        })
-        .onConflictDoNothing()
-        .returning({ id: schema.profiles.id });
-      if (newProf) {
-        medicoProfile = newProf;
-      } else {
-        const [existing] = await this.db.select({ id: schema.profiles.id }).from(schema.profiles).limit(1);
-        medicoProfile = existing;
+      if (!medicoProfile) {
+        const [newProf] = await this.db
+          .insert(schema.profiles)
+          .values({
+            id: crypto.randomUUID(),
+            name: 'Médico',
+            description: 'Acesso às rotinas clínicas (prontuários, pacientes e consulta de procedimentos)',
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          })
+          .onConflictDoNothing()
+          .returning({ id: schema.profiles.id });
+        if (newProf) {
+          medicoProfile = newProf;
+        } else {
+          const [existing] = await this.db.select({ id: schema.profiles.id }).from(schema.profiles).limit(1);
+          medicoProfile = existing;
+        }
       }
-    }
 
-    const medicoProfileId = medicoProfile.id;
+      medicoProfileId = medicoProfile?.id || null;
+    }
 
     // Executa em transação atômica do banco de dados
     await this.db.transaction(async (tx: any) => {
@@ -456,16 +484,20 @@ export class EsusImportService {
         if (!src) continue;
 
         // ---------------------------------------------------------
-        // 1. REGRA DE ÓBITO: Descartar paciente e requisição se houver indicativo de óbito
+        // 1. REGRA DE ÓBITO: Nunca importar paciente ou requisição com indicativo de óbito
         // ---------------------------------------------------------
         const isDeceased = src.pacienteVivo === false || !!src.pacienteDtObito;
         if (isDeceased) {
-          patientsDeceasedSkipped++;
-          continue;
+          if (effectiveEntities.patients || effectiveEntities.requests) {
+            patientsDeceasedSkipped++;
+          }
+          if (!effectiveEntities.doctors && !effectiveEntities.procedures) {
+            continue;
+          }
         }
 
         // ---------------------------------------------------------
-        // 2. UNIDADE DE SAÚDE (CNES): Buscar ou Auto-Provisionar
+        // 2. UNIDADE DE SAÚDE (CNES): Buscar existente e auto-provisionar somente se habilitado
         // ---------------------------------------------------------
         const cnes = (src.coCnesEstabelecimentoSolicitante || '').trim();
         let healthCenterId = defaultCenterId;
@@ -483,7 +515,7 @@ export class EsusImportService {
             if (foundCenter) {
               healthCenterId = foundCenter.id;
               healthCenterCache.set(cnes, healthCenterId);
-            } else {
+            } else if (effectiveEntities.healthCenters) {
               // Auto-provisiona a unidade de saúde a partir dos dados do e-SUS
               const newCenterId = crypto.randomUUID();
               const centerName = (src.noEstabelecimentoSolicitante || `UNIDADE CNES ${cnes}`).trim().toUpperCase();
@@ -502,20 +534,22 @@ export class EsusImportService {
 
               healthCenterId = newCenterId;
               healthCenterCache.set(cnes, healthCenterId);
+              healthCentersCreated++;
             }
           }
         }
 
         // ---------------------------------------------------------
-        // 3. PACIENTE: Deduplicação e Ingestão (Telefones, E-mail, CPF Limpo)
+        // 3. PACIENTE: Deduplicação e Ingestão (inclui solicitações finalizadas; exclui óbitos)
         // ---------------------------------------------------------
+        let patientId: string = crypto.randomUUID();
+        if (effectiveEntities.patients && !isDeceased) {
         const rawCpf = String(src.pacienteNuCpf || (src as any).nuCpf || (src as any).cpf || '').replace(/\D/g, '');
         const validCpf = rawCpf.length === 11 ? rawCpf : null;
         const rawCns = String(src.pacienteNuCns || (src as any).nuCns || (src as any).cns || src.pacienteCartoes?.[0]?.nuCns || '').replace(/\D/g, '');
         const patientName = (src.pacienteNome || 'NÃO INFORMADO').trim().toUpperCase();
         const emailToSave = extractEmail(src.pacienteEmails);
 
-        let patientId: string = crypto.randomUUID();
         let existingPatient: typeof schema.patients.$inferSelect | null = null;
 
         if (validCpf) {
@@ -618,56 +652,32 @@ export class EsusImportService {
             }
           }
         }
+        } // fim Etapa 3 (Pacientes)
 
         // ---------------------------------------------------------
-        // 4. REQUISIÇÃO REGULATÓRIA: Checagem de Status Alvo
+        // 4. PROCEDIMENTO / GRUPO: Resolução Precisa de Procedimentos de Grupo vs Individuais
         // ---------------------------------------------------------
-        // Códigos e-SUS aceitos para requisições pendentes:
-        // 1 = Pendente de Agendamento / Em lista de espera
-        // 2 = Pendente na Regulação / Aguardando autorização
-        // 3 = Devolvido pela Regulação / Devolvida
-        // 8 = Agendamento Cancelado
-        const statusCode = Number(src.coSolicitacaoStatus);
-        const statusName = (src.noSolicitacaoStatus || '').toLowerCase();
+        let rawGroupName = '';
+        let isConsultation = false;
+        let isGroupRequest = false;
+        let targetGroupId: string | null = null;
+        let procedureId: string | null = null;
+        let procedureGroupId: string | null = null;
+        const groupProceduresList: Array<{
+          procedureId?: string;
+          code: string;
+          sigtapCode?: string;
+          name: string;
+        }> = [];
 
-        let mappedStatus: 'PENDENTE_AGENDAMENTO' | 'PENDENTE_REGULACAO' | 'DEVOLVIDA' | 'AGENDAMENTO_CANCELADO' | null = null;
-
-        if (statusCode === 1 || statusName.includes('lista de espera') || statusName.includes('pendente de agendamento')) {
-          mappedStatus = 'PENDENTE_AGENDAMENTO';
-        } else if (statusCode === 2 || statusName.includes('aguardando autorização') || statusName.includes('pendente na regulação')) {
-          mappedStatus = 'PENDENTE_REGULACAO';
-        } else if (statusCode === 3 || statusName.includes('devolvida') || statusName.includes('devolvido')) {
-          mappedStatus = 'DEVOLVIDA';
-        } else if (statusCode === 8 || statusName.includes('agendamento cancelado')) {
-          mappedStatus = 'AGENDAMENTO_CANCELADO';
-        }
-
-        if (!mappedStatus) {
-          // Status finalizado (Atendida, Confirmada, etc.) -> Apenas paciente foi importado
-          requestsSkippedStatus++;
-          continue;
-        }
-
-        // ---------------------------------------------------------
-        // 5. PROCEDIMENTO / GRUPO: Resolução Precisa de Procedimentos de Grupo vs Individuais
-        // ---------------------------------------------------------
-        // No e-SUS Regulação:
-        // 1. Procedimento de GRUPO:
-        //    - rawGroupName começa com "GRUPO" (ex: "GRUPO - ULTRASSONOGRAFIA - GERAL")
-        //    - ou coProcedimentoInterno termina em "00000" (ex: "20500000")
-        //    - ou o exame no array interno "procedimentos" tem nome DIFERENTE do grupo no topo.
-        //    Neste caso, a requisição DEVE receber o procedureGroupId do grupo.
-        // 2. Procedimento INDIVIDUAL FORA DE GRUPO:
-        //    - O exame simplesmente se repete no array interno (ex: "ENDOSCOPIA DIGESTIVA ALTA" no topo e no array)
-        //    - ou não começa com "GRUPO".
-        //    Neste caso, a requisição NÃO pertence a um grupo regulatório (procedureGroupId DEVE SER NULL).
+        if (effectiveEntities.procedures) {
         const hasProceduresArray = Array.isArray(src.procedimentos) && src.procedimentos.length > 0;
         const rawGroupCode = String(src.coProcedimentoInterno || '').trim();
-        const rawGroupName = String(src.noProcedimentoInterno || '').trim().toUpperCase();
+        rawGroupName = String(src.noProcedimentoInterno || '').trim().toUpperCase();
         const mod = (src.noModulo || '').toUpperCase();
 
         // Identificação precisa de consultas especializadas do e-SUS
-        const isConsultation =
+        isConsultation =
           mod.includes('CONSULTA') ||
           rawGroupName.startsWith('CONSULTA') ||
           rawGroupName.includes('CONSULTA');
@@ -675,7 +685,7 @@ export class EsusImportService {
         const firstProc = hasProceduresArray ? src.procedimentos![0] : null;
         const specificProcName = firstProc?.noProcedimentoInterno?.trim().toUpperCase();
 
-        const isGroupRequest =
+        isGroupRequest =
           !isConsultation &&
           (rawGroupName.startsWith('GRUPO') ||
             rawGroupCode.endsWith('00000') ||
@@ -751,8 +761,6 @@ export class EsusImportService {
         const groupKey = isGroupRequest
           ? `GROUP_${rawGroupName}_${subgroupCodeKey}`
           : `CATALOG_${subgroupCodeKey}`;
-
-        let targetGroupId: string | null = null;
 
         if (procedureGroupCache.has(groupKey)) {
           targetGroupId = procedureGroupCache.get(groupKey)!;
@@ -839,13 +847,6 @@ export class EsusImportService {
         }
 
         // 5.4 Resolução de Todos os Procedimentos (especialmente para requisições com múltiplos procedimentos dentro do grupo)
-        const groupProceduresList: Array<{
-          procedureId?: string;
-          code: string;
-          sigtapCode?: string;
-          name: string;
-        }> = [];
-
         if (hasProceduresArray) {
           for (const item of src.procedimentos!) {
             const itemProcName = (item.noProcedimentoInterno || rawGroupName || 'PROCEDIMENTO REGULADO').trim().toUpperCase();
@@ -887,6 +888,7 @@ export class EsusImportService {
                   createdAt: nowTz,
                   updatedAt: nowTz,
                 });
+                proceduresCreated++;
               }
 
               const cachedObj = { id: itemProcId, groupId: targetGroupId! };
@@ -902,9 +904,6 @@ export class EsusImportService {
             });
           }
         }
-
-        let procedureId: string | null = null;
-        let procedureGroupId: string | null = null;
 
         if (groupProceduresList.length > 0) {
           procedureId = groupProceduresList[0].procedureId || null;
@@ -970,6 +969,7 @@ export class EsusImportService {
 
               procedureId = newProcId;
               procedureGroupId = finalGroupId;
+              proceduresCreated++;
             }
 
             const cachedObj = { id: procedureId, groupId: procedureGroupId || targetGroupId! };
@@ -1039,12 +1039,140 @@ export class EsusImportService {
 
               procedureId = newProcId;
               procedureGroupId = finalGroupId;
+              proceduresCreated++;
             }
 
             const cachedObj = { id: procedureId, groupId: procedureGroupId || targetGroupId! };
             if (sigtapCode) procedureCache.set(sigtapCode, cachedObj);
             procedureCache.set(procName, cachedObj);
           }
+        }
+        } // fim Etapa 4 (Procedimentos e Grupos)
+
+        // ---------------------------------------------------------
+        // 5. MÉDICOS E ESPECIALIDADES: Registro e Vinculação Automática com CNES
+        //    (roda independente do status da solicitação para capturar médicos executantes)
+        // ---------------------------------------------------------
+        if (effectiveEntities.doctors && medicoProfileId) {
+          const protocolRef = String(src.coSolicitacao || hit._id || '').trim();
+          try {
+            const execCnes = (src.coCnesEstabelecimentoExecutante || '').trim();
+            let execCenterId = healthCenterId;
+            if (execCnes && healthCenterCache.has(execCnes)) {
+              execCenterId = healthCenterCache.get(execCnes)!;
+            }
+
+            // 5.1 Profissional Executante
+            const execName = src.noProfissionalExecutante || (src as any).noExecutante || (src as any).nomeProfissionalExecutante;
+            const execCpf = src.nuCpfProfissionalExecutante || (src as any).nuCpfExecutante || (src as any).cpfProfissionalExecutante;
+            const execCns = src.nuCnsProfissionalExecutante || (src as any).nuCnsExecutante || (src as any).cnsProfissionalExecutante;
+            const execCrm = src.nuCrmExecutante || (src as any).crmExecutante || (src as any).nuCrmProfissionalExecutante;
+
+            if (execName || execCpf || execCns || execCrm) {
+              const cnesInfo = await this.resolveDoctorCnesInfo(
+                tx,
+                {
+                  name: execName,
+                  cpf: execCpf,
+                  cns: execCns,
+                  crm: execCrm,
+                  targetCnes: execCnes || process.env.DEFAULT_EXECUTING_CNES || '2606712',
+                  defaultHealthCenterId: execCenterId,
+                },
+                cnesDoctorCache,
+                healthCenterCache,
+                specialtyCache,
+              );
+
+              const docId = await this.autoRegisterDoctorInBatch(
+                tx,
+                {
+                  name: execName,
+                  cpf: execCpf,
+                  cns: execCns,
+                  crm: execCrm,
+                  healthCenterId: cnesInfo.healthCenterId || execCenterId,
+                  procedureId,
+                  specialtyIds: cnesInfo.specialtyIds,
+                  nowTz,
+                  isExecutingDoctor: true,
+                },
+                medicoProfileId,
+                doctorCache,
+              );
+              if (docId) processedDoctorIds.add(docId);
+            }
+
+            // 5.2 Profissional Solicitante
+            const solName = src.noProfissionalSolicitante || (src as any).noProfissional || (src as any).nomeProfissionalSolicitante;
+            const solCpf = src.nuCpfProfissionalSolicitante || (src as any).nuCpfProfissional || (src as any).cpfProfissionalSolicitante;
+            const solCns = src.nuCnsProfissionalSolicitante || (src as any).nuCnsProfissional || (src as any).cnsProfissionalSolicitante;
+            const solCrm = src.nuCrmSolicitante || (src as any).nuCrm || (src as any).crmSolicitante;
+
+            if (solName || solCpf || solCns || solCrm) {
+              const cnesInfo = await this.resolveDoctorCnesInfo(
+                tx,
+                {
+                  name: solName,
+                  cpf: solCpf,
+                  cns: solCns,
+                  crm: solCrm,
+                  targetCnes: execCnes || process.env.DEFAULT_EXECUTING_CNES || '2606712',
+                  defaultHealthCenterId: healthCenterId,
+                },
+                cnesDoctorCache,
+                healthCenterCache,
+                specialtyCache,
+              );
+
+              const docId = await this.autoRegisterDoctorInBatch(
+                tx,
+                {
+                  name: solName,
+                  cpf: solCpf,
+                  cns: solCns,
+                  crm: solCrm,
+                  healthCenterId: cnesInfo.healthCenterId || healthCenterId,
+                  procedureId,
+                  specialtyIds: cnesInfo.specialtyIds,
+                  nowTz,
+                  isExecutingDoctor: false,
+                },
+                medicoProfileId,
+                doctorCache,
+              );
+              if (docId) processedDoctorIds.add(docId);
+            }
+          } catch (err: any) {
+            this.logger.warn(`Falha não impeditiva ao auto-registrar médicos da solicitação ${protocolRef}: ${err.message}`);
+          }
+        }
+
+        // ---------------------------------------------------------
+        // 6. REQUISIÇÃO REGULATÓRIA + HISTÓRICO (somente se requests selecionado e paciente vivo)
+        // ---------------------------------------------------------
+        if (!effectiveEntities.requests || isDeceased) {
+          continue;
+        }
+
+        const statusCode = Number(src.coSolicitacaoStatus);
+        const statusName = (src.noSolicitacaoStatus || '').toLowerCase();
+
+        let mappedStatus: 'PENDENTE_AGENDAMENTO' | 'PENDENTE_REGULACAO' | 'DEVOLVIDA' | 'AGENDAMENTO_CANCELADO' | null = null;
+
+        if (statusCode === 1 || statusName.includes('lista de espera') || statusName.includes('pendente de agendamento')) {
+          mappedStatus = 'PENDENTE_AGENDAMENTO';
+        } else if (statusCode === 2 || statusName.includes('aguardando autorização') || statusName.includes('pendente na regulação')) {
+          mappedStatus = 'PENDENTE_REGULACAO';
+        } else if (statusCode === 3 || statusName.includes('devolvida') || statusName.includes('devolvido')) {
+          mappedStatus = 'DEVOLVIDA';
+        } else if (statusCode === 8 || statusName.includes('agendamento cancelado')) {
+          mappedStatus = 'AGENDAMENTO_CANCELADO';
+        }
+
+        if (!mappedStatus) {
+          requestsSkippedStatus++;
+          continue;
         }
 
         // ---------------------------------------------------------
@@ -1165,99 +1293,6 @@ export class EsusImportService {
         }
 
         // ---------------------------------------------------------
-        // 8. MÉDICOS E ESPECIALIDADES: Registro e Vinculação Automática com CNES
-        // ---------------------------------------------------------
-        try {
-          const execCnes = (src.coCnesEstabelecimentoExecutante || '').trim();
-          let execCenterId = healthCenterId;
-          if (execCnes && healthCenterCache.has(execCnes)) {
-            execCenterId = healthCenterCache.get(execCnes)!;
-          }
-
-          // 8.1 Profissional Executante (prioritário para vincular à unidade executante e sua especialidade)
-          const execName = src.noProfissionalExecutante || (src as any).noExecutante || (src as any).nomeProfissionalExecutante;
-          const execCpf = src.nuCpfProfissionalExecutante || (src as any).nuCpfExecutante || (src as any).cpfProfissionalExecutante;
-          const execCns = src.nuCnsProfissionalExecutante || (src as any).nuCnsExecutante || (src as any).cnsProfissionalExecutante;
-          const execCrm = src.nuCrmExecutante || (src as any).crmExecutante || (src as any).nuCrmProfissionalExecutante;
-
-          if (execName || execCpf || execCns || execCrm) {
-            const cnesInfo = await this.resolveDoctorCnesInfo(
-              tx,
-              {
-                name: execName,
-                cpf: execCpf,
-                cns: execCns,
-                crm: execCrm,
-                targetCnes: execCnes || process.env.DEFAULT_EXECUTING_CNES || '2606712',
-                defaultHealthCenterId: execCenterId,
-              },
-              cnesDoctorCache,
-              healthCenterCache,
-              specialtyCache,
-            );
-
-            await this.autoRegisterDoctorInBatch(
-              tx,
-              {
-                name: execName,
-                cpf: execCpf,
-                cns: execCns,
-                crm: execCrm,
-                healthCenterId: cnesInfo.healthCenterId || execCenterId,
-                procedureId,
-                specialtyIds: cnesInfo.specialtyIds,
-                nowTz,
-                isExecutingDoctor: true,
-              },
-              medicoProfileId,
-              doctorCache,
-            );
-          }
-
-          // 8.2 Profissional Solicitante
-          const solName = src.noProfissionalSolicitante || (src as any).noProfissional || (src as any).nomeProfissionalSolicitante;
-          const solCpf = src.nuCpfProfissionalSolicitante || (src as any).nuCpfProfissional || (src as any).cpfProfissionalSolicitante;
-          const solCns = src.nuCnsProfissionalSolicitante || (src as any).nuCnsProfissional || (src as any).cnsProfissionalSolicitante;
-          const solCrm = src.nuCrmSolicitante || (src as any).nuCrm || (src as any).crmSolicitante;
-
-          if (solName || solCpf || solCns || solCrm) {
-            const cnesInfo = await this.resolveDoctorCnesInfo(
-              tx,
-              {
-                name: solName,
-                cpf: solCpf,
-                cns: solCns,
-                crm: solCrm,
-                targetCnes: execCnes || process.env.DEFAULT_EXECUTING_CNES || '2606712',
-                defaultHealthCenterId: healthCenterId,
-              },
-              cnesDoctorCache,
-              healthCenterCache,
-              specialtyCache,
-            );
-
-            await this.autoRegisterDoctorInBatch(
-              tx,
-              {
-                name: solName,
-                cpf: solCpf,
-                cns: solCns,
-                crm: solCrm,
-                healthCenterId: cnesInfo.healthCenterId || healthCenterId,
-                procedureId,
-                specialtyIds: cnesInfo.specialtyIds,
-                nowTz,
-                isExecutingDoctor: false,
-              },
-              medicoProfileId,
-              doctorCache,
-            );
-          }
-        } catch (err: any) {
-          this.logger.warn(`Falha não impeditiva ao auto-registrar médicos da solicitação ${protocol}: ${err.message}`);
-        }
-
-        // ---------------------------------------------------------
         // 9. HISTÓRICO DE STATUS / PARECERES
         // ---------------------------------------------------------
         if (src.historicoStatus && src.historicoStatus.length > 0) {
@@ -1313,6 +1348,9 @@ export class EsusImportService {
       requestsCreated,
       requestsUpdated,
       requestsSkippedStatus,
+      healthCentersCreated,
+      proceduresCreated,
+      doctorsProcessed: processedDoctorIds.size,
     };
   }
 

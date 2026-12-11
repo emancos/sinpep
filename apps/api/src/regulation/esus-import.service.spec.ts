@@ -248,4 +248,181 @@ describe('EsusImportService - Specialty and Doctor Import', () => {
       );
     });
   });
+
+  describe('processBatch (selective entity import)', () => {
+    it('imports living patients from finalized requests and skips deceased when only patients is selected', async () => {
+      const insertedTables: string[] = [];
+
+      const makeWhereResult = () => {
+        const res: any = Promise.resolve([]);
+        res.limit = jest.fn().mockResolvedValue([]);
+        return res;
+      };
+
+      const mockTx = {
+        select: jest.fn().mockReturnValue({
+          from: jest.fn().mockReturnValue({
+            where: jest.fn().mockImplementation(makeWhereResult),
+          }),
+        }),
+        insert: jest.fn().mockImplementation((table: any) => {
+          insertedTables.push(table?.[Symbol.for('drizzle:Name')] || 'unknown');
+          return {
+            values: jest.fn().mockResolvedValue([]),
+          };
+        }),
+        update: jest.fn().mockReturnValue({
+          set: jest.fn().mockReturnValue({
+            where: jest.fn().mockResolvedValue([]),
+          }),
+        }),
+      };
+
+      const mockDb: any = {
+        query: {
+          healthCenters: {
+            findFirst: jest.fn().mockResolvedValue({ id: 'hc-default' }),
+          },
+        },
+        select: jest.fn().mockReturnValue({
+          from: jest.fn().mockReturnValue({
+            where: jest.fn().mockReturnValue({
+              limit: jest.fn().mockResolvedValue([{ id: 'profile-medico' }]),
+            }),
+          }),
+        }),
+        transaction: jest.fn().mockImplementation(async (cb: any) => cb(mockTx)),
+      };
+
+      const localService = new EsusImportService(mockDb, integraSusService);
+      const result = await localService.processBatch(
+        {
+          entities: {
+            patients: true,
+            doctors: false,
+            procedures: false,
+            requests: false,
+            healthCenters: false,
+          },
+          hits: [
+            {
+              _id: 'hit-1',
+              _source: {
+                coSolicitacao: 'SOL-FINALIZADA-1',
+                coSolicitacaoStatus: 5,
+                noSolicitacaoStatus: 'ATENDIDA',
+                coCnesEstabelecimentoSolicitante: '9999999',
+                pacienteNome: 'PACIENTE VIVO MODELO',
+                pacienteNuCpf: '11122233344',
+                pacienteVivo: true,
+              },
+            },
+            {
+              _id: 'hit-2',
+              _source: {
+                coSolicitacao: 'SOL-OBITO-2',
+                coSolicitacaoStatus: 5,
+                noSolicitacaoStatus: 'ATENDIDA',
+                pacienteNome: 'PACIENTE OBITO MODELO',
+                pacienteVivo: false,
+                pacienteDtObito: '2025-01-10',
+              },
+            },
+          ],
+        },
+        'user-admin',
+      );
+
+      expect(result.patientsCreated).toBe(1);
+      expect(result.patientsDeceasedSkipped).toBe(1);
+      expect(result.requestsCreated).toBe(0);
+      expect(result.healthCentersCreated).toBe(0);
+      expect(result.proceduresCreated).toBe(0);
+      expect(result.doctorsProcessed).toBe(0);
+      expect(insertedTables).toContain('patients');
+      expect(insertedTables).not.toContain('health_centers');
+      expect(insertedTables).not.toContain('regulation_requests');
+      expect(insertedTables).not.toContain('procedures');
+      expect(insertedTables).not.toContain('doctors');
+    });
+
+    it('imports doctors from finalized requests without creating patients or requests when only doctors is selected', async () => {
+      const insertedTables: string[] = [];
+
+      const makeWhereResult = () => {
+        const res: any = Promise.resolve([]);
+        res.limit = jest.fn().mockResolvedValue([]);
+        return res;
+      };
+
+      const mockTx = {
+        select: jest.fn().mockReturnValue({
+          from: jest.fn().mockReturnValue({
+            where: jest.fn().mockImplementation(makeWhereResult),
+          }),
+        }),
+        insert: jest.fn().mockImplementation((table: any) => {
+          insertedTables.push(table?.[Symbol.for('drizzle:Name')] || 'unknown');
+          return {
+            values: jest.fn().mockResolvedValue([]),
+          };
+        }),
+        delete: jest.fn().mockReturnValue({
+          where: jest.fn().mockResolvedValue([]),
+        }),
+      };
+
+      const mockDb: any = {
+        query: {
+          healthCenters: {
+            findFirst: jest.fn().mockResolvedValue({ id: 'hc-default' }),
+          },
+        },
+        select: jest.fn().mockReturnValue({
+          from: jest.fn().mockReturnValue({
+            where: jest.fn().mockReturnValue({
+              limit: jest.fn().mockResolvedValue([{ id: 'profile-medico' }]),
+            }),
+          }),
+        }),
+        transaction: jest.fn().mockImplementation(async (cb: any) => cb(mockTx)),
+      };
+
+      const localService = new EsusImportService(mockDb, integraSusService);
+      const result = await localService.processBatch(
+        {
+          entities: {
+            patients: false,
+            doctors: true,
+            procedures: false,
+            requests: false,
+            healthCenters: false,
+          },
+          hits: [
+            {
+              _id: 'hit-doc-1',
+              _source: {
+                coSolicitacao: 'SOL-REALIZADA-9',
+                coSolicitacaoStatus: 5,
+                noSolicitacaoStatus: 'ATENDIDA',
+                pacienteNome: 'PACIENTE NAO IMPORTADO',
+                pacienteVivo: true,
+                noProfissionalExecutante: 'DR. MEDICO EXECUTANTE MODELO',
+                nuCpfProfissionalExecutante: '55566677788',
+                nuCrmExecutante: '99999',
+              },
+            },
+          ],
+        },
+        'user-admin',
+      );
+
+      expect(result.doctorsProcessed).toBe(1);
+      expect(result.patientsCreated).toBe(0);
+      expect(result.requestsCreated).toBe(0);
+      expect(insertedTables).toContain('doctors');
+      expect(insertedTables).not.toContain('patients');
+      expect(insertedTables).not.toContain('regulation_requests');
+    });
+  });
 });
