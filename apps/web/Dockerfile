@@ -2,21 +2,23 @@ FROM node:24-alpine AS builder
 
 WORKDIR /app
 
-RUN npm install -g turbo
-
+# Copia manifestos primeiro para otimizar cache de dependências
 COPY package*.json ./
 COPY turbo.json ./
-COPY apps/api ./apps/api/
-COPY apps/web ./apps/web/
+COPY apps/api/package*.json ./apps/api/
+COPY apps/web/package*.json ./apps/web/
 
 RUN npm ci --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 || npm ci --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
+
+# Copia o código-fonte do frontend
+COPY apps/web ./apps/web/
 
 # Variável de build obrigatória para o Vite compilar a URL certa da API
 ARG VITE_API_URL
 ENV VITE_API_URL=$VITE_API_URL
 
-# Build do frontend
-RUN turbo run build --filter=web
+# Build do frontend via Turborepo (nome do workspace: sinpep-web)
+RUN npx turbo run build --filter=sinpep-web
 
 # Estágio de Produção com Nginx
 FROM nginx:alpine AS runner
