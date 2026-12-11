@@ -26,6 +26,7 @@ import {
   esusImportService,
   type EsusPreviewResult,
   type EsusDateFieldType,
+  type EsusImportEntitiesSelection,
 } from '../../services/esusImport';
 import { formatDateBR, formatDateTimeBR } from '../../utils/brazilianFormatters';
 import { toast } from 'sonner';
@@ -55,6 +56,29 @@ export const EsusImportPage: React.FC = () => {
   const [endDate, setEndDate] = useState(getLocalTodayStr);
   const [dateField, setDateField] = useState<EsusDateFieldType>('dtSolicitacao');
   const [batchSize, setBatchSize] = useState<number>(1000);
+  const [selectedEntities, setSelectedEntities] = useState<EsusImportEntitiesSelection>({
+    patients: true,
+    doctors: true,
+    procedures: true,
+    requests: true,
+    healthCenters: true,
+  });
+
+  const hasAnyEntitySelected = Object.values(selectedEntities).some(Boolean);
+
+  const toggleEntity = (key: keyof EsusImportEntitiesSelection) => {
+    setSelectedEntities((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      if (key === 'requests' && next.requests) {
+        next.patients = true;
+        next.procedures = true;
+      }
+      if ((key === 'patients' || key === 'procedures') && prev.requests && !next[key]) {
+        return prev;
+      }
+      return next;
+    });
+  };
 
   // Preview State
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
@@ -87,6 +111,10 @@ export const EsusImportPage: React.FC = () => {
 
   const handleStartImport = () => {
     if (!config || !previewResult) return;
+    if (!hasAnyEntitySelected) {
+      toast.error('Selecione ao menos um tipo de dado para importar.');
+      return;
+    }
     startImport({
       config,
       startDate,
@@ -94,6 +122,7 @@ export const EsusImportPage: React.FC = () => {
       previewResult,
       batchSize,
       dateField,
+      entities: selectedEntities,
     });
   };
 
@@ -434,6 +463,142 @@ export const EsusImportPage: React.FC = () => {
           </div>
         </div>
 
+        {/* Seleção Granular de Entidades a Importar */}
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
+                O que deseja importar?
+              </label>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Escolha exatamente quais dados do e-SUS Regulação serão gravados no SINPeP.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={isRunning}
+                onClick={() =>
+                  setSelectedEntities({
+                    patients: true,
+                    doctors: true,
+                    procedures: true,
+                    requests: true,
+                    healthCenters: true,
+                  })
+                }
+                className="px-2 py-1 text-[11px] font-semibold rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer"
+              >
+                Selecionar tudo
+              </button>
+              <button
+                type="button"
+                disabled={isRunning}
+                onClick={() =>
+                  setSelectedEntities({
+                    patients: true,
+                    doctors: false,
+                    procedures: false,
+                    requests: false,
+                    healthCenters: false,
+                  })
+                }
+                className="px-2 py-1 text-[11px] font-semibold rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 transition cursor-pointer"
+              >
+                Apenas Pacientes
+              </button>
+              <button
+                type="button"
+                disabled={isRunning}
+                onClick={() =>
+                  setSelectedEntities({
+                    patients: false,
+                    doctors: true,
+                    procedures: true,
+                    requests: false,
+                    healthCenters: false,
+                  })
+                }
+                className="px-2 py-1 text-[11px] font-semibold rounded-md bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition cursor-pointer"
+              >
+                Apenas Médicos e Procedimentos
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+            {[
+              {
+                key: 'patients' as const,
+                title: 'Pacientes',
+                desc: 'Inclui pacientes de solicitações finalizadas (exclui óbitos).',
+                lockedByRequests: selectedEntities.requests,
+              },
+              {
+                key: 'doctors' as const,
+                title: 'Médicos',
+                desc: 'Executantes e solicitantes com vínculo CNES/especialidades.',
+                lockedByRequests: false,
+              },
+              {
+                key: 'procedures' as const,
+                title: 'Procedimentos',
+                desc: 'Catálogo de procedimentos e grupos SIGTAP.',
+                lockedByRequests: selectedEntities.requests,
+              },
+              {
+                key: 'requests' as const,
+                title: 'Solicitações',
+                desc: 'Requisições pendentes (4 status) + histórico de pareceres.',
+                lockedByRequests: false,
+              },
+              {
+                key: 'healthCenters' as const,
+                title: 'Unidades (CNES)',
+                desc: 'Auto-cadastra novas unidades se CNES não existir.',
+                lockedByRequests: false,
+              },
+            ].map((item) => {
+              const checked = selectedEntities[item.key];
+              return (
+                <label
+                  key={item.key}
+                  className={`p-3 rounded-xl border text-left transition flex items-start gap-2.5 select-none ${
+                    isRunning ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+                  } ${
+                    checked
+                      ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-400 dark:border-emerald-700 shadow-xs'
+                      : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={isRunning || item.lockedByRequests}
+                    onChange={() => toggleEntity(item.key)}
+                    className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <span className="text-xs font-bold text-slate-900 dark:text-white">
+                        {item.title}
+                      </span>
+                      {item.lockedByRequests && (
+                        <span className="px-1 py-0.5 text-[9px] font-bold bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-300 rounded">
+                          Exigido p/ Solicitações
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                      {item.desc}
+                    </p>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Botão de Diagnóstico / Prévia */}
         <div className="pt-2 flex items-center justify-end">
           <button
@@ -473,8 +638,9 @@ export const EsusImportPage: React.FC = () => {
 
             <button
               type="button"
+              disabled={!hasAnyEntitySelected}
               onClick={handleStartImport}
-              className="px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-2 shadow-md cursor-pointer active:scale-98"
+              className="px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:from-slate-400 disabled:to-slate-400 text-white rounded-lg text-xs font-bold transition flex items-center gap-2 shadow-md cursor-pointer active:scale-98"
             >
               <Sparkles className="w-4 h-4 text-amber-300" />
               <span>Confirmar & Iniciar Ingestão no SINPeP</span>
@@ -704,7 +870,7 @@ export const EsusImportPage: React.FC = () => {
           </div>
 
           {/* Contadores Parciais em Tempo Real */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2 text-xs">
             <div className="p-2.5 bg-blue-50/40 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900/60 rounded-lg text-center">
               <span className="text-[10px] text-blue-700 dark:text-blue-300 font-semibold block">Novos Pacientes</span>
               <span className="text-lg font-bold text-blue-800 dark:text-blue-200">
@@ -721,6 +887,24 @@ export const EsusImportPage: React.FC = () => {
               <span className="text-[10px] text-red-700 dark:text-red-300 font-semibold block">Óbitos Descartados</span>
               <span className="text-lg font-bold text-red-800 dark:text-red-200">
                 {totals.patientsDeceasedSkipped.toLocaleString('pt-BR')}
+              </span>
+            </div>
+            <div className="p-2.5 bg-indigo-50/40 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-900/60 rounded-lg text-center">
+              <span className="text-[10px] text-indigo-700 dark:text-indigo-300 font-semibold block">Médicos</span>
+              <span className="text-lg font-bold text-indigo-800 dark:text-indigo-200">
+                {(totals.doctorsProcessed || 0).toLocaleString('pt-BR')}
+              </span>
+            </div>
+            <div className="p-2.5 bg-cyan-50/40 dark:bg-cyan-950/20 border border-cyan-200 dark:border-cyan-900/60 rounded-lg text-center">
+              <span className="text-[10px] text-cyan-700 dark:text-cyan-300 font-semibold block">Procedimentos</span>
+              <span className="text-lg font-bold text-cyan-800 dark:text-cyan-200">
+                +{(totals.proceduresCreated || 0).toLocaleString('pt-BR')}
+              </span>
+            </div>
+            <div className="p-2.5 bg-amber-50/40 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/60 rounded-lg text-center">
+              <span className="text-[10px] text-amber-700 dark:text-amber-300 font-semibold block">Unidades</span>
+              <span className="text-lg font-bold text-amber-800 dark:text-amber-200">
+                +{(totals.healthCentersCreated || 0).toLocaleString('pt-BR')}
               </span>
             </div>
             <div className="p-2.5 bg-emerald-50/40 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/60 rounded-lg text-center">

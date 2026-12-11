@@ -49,6 +49,14 @@ export interface EsusPreviewResult {
   dateFieldUsed: EsusDateFieldType;
 }
 
+export interface EsusImportEntitiesSelection {
+  patients: boolean;
+  doctors: boolean;
+  procedures: boolean;
+  requests: boolean;
+  healthCenters: boolean;
+}
+
 export interface ProcessBatchResult {
   processed: number;
   patientsCreated: number;
@@ -57,6 +65,9 @@ export interface ProcessBatchResult {
   requestsCreated: number;
   requestsUpdated: number;
   requestsSkippedStatus: number;
+  healthCentersCreated?: number;
+  proceduresCreated?: number;
+  doctorsProcessed?: number;
 }
 
 function buildOpenSearchQuery(
@@ -171,6 +182,7 @@ export const esusImportService = {
   async processBatch(dto: {
     jobId: string;
     hits: Array<{ _id: string; _source: any }>;
+    entities?: Partial<EsusImportEntitiesSelection>;
   }): Promise<ProcessBatchResult> {
     const res = await api.post<ProcessBatchResult>('/regulation/esus-import/process-batch', dto);
     return res.data;

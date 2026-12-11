@@ -7,6 +7,7 @@ import {
   type EsusPreviewResult,
   type ProcessBatchResult,
   type EsusDateFieldType,
+  type EsusImportEntitiesSelection,
 } from '../services/esusImport';
 import { toast } from 'sonner';
 
@@ -63,6 +64,9 @@ export const useRunEsusImport = () => {
     requestsCreated: 0,
     requestsUpdated: 0,
     requestsSkippedStatus: 0,
+    healthCentersCreated: 0,
+    proceduresCreated: 0,
+    doctorsProcessed: 0,
   });
 
   const [logs, setLogs] = useState<ImportLogEntry[]>([]);
@@ -94,6 +98,7 @@ export const useRunEsusImport = () => {
       previewResult: EsusPreviewResult;
       batchSize?: number;
       dateField?: EsusDateFieldType;
+      entities?: EsusImportEntitiesSelection;
     }) => {
       const {
         config,
@@ -102,16 +107,31 @@ export const useRunEsusImport = () => {
         previewResult,
         batchSize = 2500,
         dateField = previewResult.dateFieldUsed || 'dtSolicitacao',
+        entities = {
+          patients: true,
+          doctors: true,
+          procedures: true,
+          requests: true,
+          healthCenters: true,
+        },
       } = params;
 
       setIsRunning(true);
       isCancelledRef.current = false;
       setLogs([]);
 
+      const selectedLabels: string[] = [];
+      if (entities.patients) selectedLabels.push('Pacientes');
+      if (entities.doctors) selectedLabels.push('Médicos');
+      if (entities.procedures) selectedLabels.push('Procedimentos/Grupos');
+      if (entities.requests) selectedLabels.push('Solicitações');
+      if (entities.healthCenters) selectedLabels.push('Unidades (CNES)');
+
       const totalHits = previewResult.totalHits;
       const totalEstimatedBatches = Math.max(1, Math.ceil(totalHits / batchSize));
 
       addLog(`Iniciando importação de dados do e-SUS Regulação para o período ${startDate} a ${endDate}...`, 'info');
+      addLog(`Entidades selecionadas: ${selectedLabels.join(', ') || 'Nenhuma'}`, 'info');
       addLog(`Total de registros localizados no OpenSearch: ${totalHits.toLocaleString('pt-BR')}`, 'info');
 
       // 1. Cria o Job na API SINPeP
@@ -139,6 +159,9 @@ export const useRunEsusImport = () => {
         requestsCreated: 0,
         requestsUpdated: 0,
         requestsSkippedStatus: 0,
+        healthCentersCreated: 0,
+        proceduresCreated: 0,
+        doctorsProcessed: 0,
       };
 
       setTotals({ ...accumulatedTotals });
@@ -189,6 +212,7 @@ export const useRunEsusImport = () => {
           const batchResult = await esusImportService.processBatch({
             jobId: job.id,
             hits: cleanHits,
+            entities,
           });
 
           accumulatedTotals.processed += batchResult.processed;
@@ -198,6 +222,12 @@ export const useRunEsusImport = () => {
           accumulatedTotals.requestsCreated += batchResult.requestsCreated;
           accumulatedTotals.requestsUpdated += batchResult.requestsUpdated;
           accumulatedTotals.requestsSkippedStatus += batchResult.requestsSkippedStatus;
+          accumulatedTotals.healthCentersCreated =
+            (accumulatedTotals.healthCentersCreated || 0) + (batchResult.healthCentersCreated || 0);
+          accumulatedTotals.proceduresCreated =
+            (accumulatedTotals.proceduresCreated || 0) + (batchResult.proceduresCreated || 0);
+          accumulatedTotals.doctorsProcessed =
+            (accumulatedTotals.doctorsProcessed || 0) + (batchResult.doctorsProcessed || 0);
 
           setTotals({ ...accumulatedTotals });
 
@@ -212,8 +242,17 @@ export const useRunEsusImport = () => {
             totalBatches: totalEstimatedBatches,
           });
 
+          const batchSummaryParts: string[] = [];
+          if (entities.patients) batchSummaryParts.push(`+${batchResult.patientsCreated} pacientes`);
+          if (entities.doctors) batchSummaryParts.push(`${batchResult.doctorsProcessed || 0} médicos`);
+          if (entities.procedures) batchSummaryParts.push(`+${batchResult.proceduresCreated || 0} procedimentos`);
+          if (entities.requests) batchSummaryParts.push(`+${batchResult.requestsCreated} solicitações`);
+          if (entities.healthCenters && (batchResult.healthCentersCreated || 0) > 0) {
+            batchSummaryParts.push(`+${batchResult.healthCentersCreated} unidades`);
+          }
+
           addLog(
-            `[Lote ${batchCount} OK] +${batchResult.patientsCreated} novos pacientes, +${batchResult.requestsCreated} requisições pendentes gravadas.`,
+            `[Lote ${batchCount} OK] ${batchSummaryParts.join(' | ') || `${batchResult.processed} processados`}.`,
             'success',
           );
 
@@ -259,6 +298,10 @@ export const useRunEsusImport = () => {
         queryClient.invalidateQueries({ queryKey: ['regulation', 'inbox'] });
         queryClient.invalidateQueries({ queryKey: ['regulation', 'waiting-list'] });
         queryClient.invalidateQueries({ queryKey: ['patients'] });
+        queryClient.invalidateQueries({ queryKey: ['doctors'] });
+        queryClient.invalidateQueries({ queryKey: ['procedures'] });
+        queryClient.invalidateQueries({ queryKey: ['procedure-groups'] });
+        queryClient.invalidateQueries({ queryKey: ['health-centers'] });
       }
     },
     [addLog, queryClient],
