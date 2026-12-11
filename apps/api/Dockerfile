@@ -21,15 +21,16 @@ RUN npx turbo run build --filter=sinpep-api
 FROM node:22-alpine AS runner
 
 WORKDIR /app
-ENV NODE_ENV=production
 
-# Instala somente dependências da API na arquitetura alvo (linux/arm64: bcrypt, esbuild/tsx, drizzle-kit)
+# Instala dependências da API (incluindo tsx e drizzle-kit de devDependencies para o push inicial do schema)
 COPY package*.json ./
 COPY apps/api/package*.json ./apps/api/
 COPY apps/web/package*.json ./apps/web/
 
-RUN npm ci --workspace=sinpep-api --include-workspace-root --no-audit --no-fund \
+RUN npm ci --include=dev --workspace=sinpep-api --include-workspace-root --no-audit --no-fund \
     --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
+
+ENV NODE_ENV=production
 
 # Copia artefatos compilados e arquivos do Drizzle necessários para sincronização do banco
 COPY --from=builder /app/apps/api/tsconfig*.json ./apps/api/
