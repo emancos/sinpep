@@ -210,19 +210,17 @@ describe('EsusImportService - Specialty and Doctor Import', () => {
   });
 
   describe('getClientCredentials', () => {
-    const originalBasicAuth = process.env.BASIC_AUTHENTICATION;
     const originalEsusSecret = process.env.ESUS_API_SECRET;
-    const originalBasicUrl = process.env.BASIC_URL;
+    const originalEsusUrl = process.env.ESUS_API_URL;
 
     afterEach(() => {
-      process.env.BASIC_AUTHENTICATION = originalBasicAuth;
       process.env.ESUS_API_SECRET = originalEsusSecret;
-      process.env.BASIC_URL = originalBasicUrl;
+      process.env.ESUS_API_URL = originalEsusUrl;
     });
 
     it('returns ephemeral client credentials with Basic prefix and 5m TTL', () => {
-      process.env.BASIC_URL = 'https://regulacao-api.saude.gov.br/regulacao-producao/_search';
-      process.env.BASIC_AUTHENTICATION = 'dGVzdDp0ZXN0';
+      process.env.ESUS_API_URL = 'https://regulacao-api.saude.gov.br/regulacao-producao/_search';
+      process.env.ESUS_API_SECRET = 'dGVzdDp0ZXN0';
 
       const creds = service.getClientCredentials('user-1', 'import');
 
@@ -233,8 +231,16 @@ describe('EsusImportService - Specialty and Doctor Import', () => {
       });
     });
 
+    it('does not duplicate Basic prefix when ESUS_API_SECRET already includes it', () => {
+      process.env.ESUS_API_URL = 'https://regulacao-api.saude.gov.br/regulacao-producao/_search';
+      process.env.ESUS_API_SECRET = 'Basic dGVzdDp0ZXN0';
+
+      const creds = service.getClientCredentials('user-1', 'import');
+
+      expect(creds.authorization).toBe('Basic dGVzdDp0ZXN0');
+    });
+
     it('throws BadGatewayException when credentials are missing', () => {
-      delete process.env.BASIC_AUTHENTICATION;
       delete process.env.ESUS_API_SECRET;
 
       expect(() => service.getClientCredentials('user-1', 'reception')).toThrow(

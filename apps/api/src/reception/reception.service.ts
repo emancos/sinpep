@@ -69,10 +69,17 @@ export class ReceptionService {
           }
         }
       }
-    } else if (process.env.ESUS_API_SECRET) {
+    } else if (process.env.ESUS_API_SECRET?.trim()) {
       try {
+        const esusUrl = (
+          process.env.ESUS_API_URL ||
+          'https://regulacao-api.saude.gov.br/regulacao-producao/_search'
+        ).trim();
+        const rawSecret = process.env.ESUS_API_SECRET.trim();
+        const authorizationHeader = rawSecret.startsWith('Basic ') ? rawSecret : `Basic ${rawSecret}`;
+
         const response = await axios.post(
-          'https://regulacao-api.saude.gov.br/regulacao-producao/_search',
+          esusUrl,
           {
             size: 500,
             sort: [
@@ -105,7 +112,7 @@ export class ReceptionService {
           },
           {
             headers: {
-              'Authorization': `Basic ${process.env.ESUS_API_SECRET}`,
+              'Authorization': authorizationHeader,
               'Content-Type': 'application/json',
               'User-Agent': 'SINPeP-Regulacao/1.0',
             },

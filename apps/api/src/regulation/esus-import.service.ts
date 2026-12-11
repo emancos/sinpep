@@ -219,7 +219,7 @@ export class EsusImportService {
       defaultEndDate: '2026-11-03',
       cityCode: '251390', // São Bento - PB
       cityName: 'SÃO BENTO',
-      configured: Boolean(process.env.BASIC_AUTHENTICATION || process.env.ESUS_API_SECRET),
+      configured: Boolean(process.env.ESUS_API_SECRET?.trim()),
     };
   }
 
@@ -228,11 +228,11 @@ export class EsusImportService {
    * no navegador do operador autenticado, contornando bloqueios de IP de nuvem/VPS.
    */
   getClientCredentials(userId?: string, context: string = 'general') {
-    const apiUrl =
-      process.env.BASIC_URL ||
+    const apiUrl = (
       process.env.ESUS_API_URL ||
-      'https://regulacao-api.saude.gov.br/regulacao-producao/_search';
-    const rawAuth = (process.env.BASIC_AUTHENTICATION || process.env.ESUS_API_SECRET || '').trim();
+      'https://regulacao-api.saude.gov.br/regulacao-producao/_search'
+    ).trim();
+    const rawAuth = (process.env.ESUS_API_SECRET || '').trim();
 
     if (!rawAuth) {
       throw new BadGatewayException('Credenciais do e-SUS Regulação não configuradas no servidor.');
@@ -253,11 +253,11 @@ export class EsusImportService {
    * Mantém as credenciais estritamente no servidor sem expô-las ao navegador.
    */
   async queryOpenSearch(queryBody: any) {
-    const rawUrl =
-      process.env.BASIC_URL ||
+    const rawUrl = (
       process.env.ESUS_API_URL ||
-      'https://regulacao-api.saude.gov.br/regulacao-producao/_search';
-    const rawAuth = process.env.BASIC_AUTHENTICATION || process.env.ESUS_API_SECRET || '';
+      'https://regulacao-api.saude.gov.br/regulacao-producao/_search'
+    ).trim();
+    const rawAuth = (process.env.ESUS_API_SECRET || '').trim();
 
     if (!rawAuth) {
       throw new BadGatewayException('Credenciais do e-SUS Regulação não configuradas no servidor.');

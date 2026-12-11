@@ -711,8 +711,15 @@ export class SchedulesService {
 
     if (Array.isArray(esusHits)) {
       resolvedEsusHits = esusHits;
-    } else if (process.env.ESUS_API_SECRET && (doctor?.cns || doctor?.cpf || doctor?.user?.name)) {
+    } else if (process.env.ESUS_API_SECRET?.trim() && (doctor?.cns || doctor?.cpf || doctor?.user?.name)) {
       try {
+        const esusUrl = (
+          process.env.ESUS_API_URL ||
+          'https://regulacao-api.saude.gov.br/regulacao-producao/_search'
+        ).trim();
+        const rawSecret = process.env.ESUS_API_SECRET.trim();
+        const authorizationHeader = rawSecret.startsWith('Basic ') ? rawSecret : `Basic ${rawSecret}`;
+
         const queryTerms: any[] = [];
         if (doctor.cns) queryTerms.push({ term: { "nuCnsProfissionalExecutante": doctor.cns } });
         if (doctor.cpf) queryTerms.push({ term: { "nuCpfProfissionalExecutante": doctor.cpf } });
@@ -721,7 +728,7 @@ export class SchedulesService {
         }
 
         const esusRes = await axios.post(
-          'https://regulacao-api.saude.gov.br/regulacao-producao/_search',
+          esusUrl,
           {
             size: 200,
             query: {
@@ -735,7 +742,7 @@ export class SchedulesService {
           },
           {
             headers: {
-              'Authorization': `Basic ${process.env.ESUS_API_SECRET}`,
+              'Authorization': authorizationHeader,
               'Content-Type': 'application/json',
               'User-Agent': 'SINPeP-Regulacao/1.0',
             },
