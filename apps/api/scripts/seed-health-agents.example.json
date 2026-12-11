@@ -1,23 +1,75 @@
 [
   {
     "name": "PSF UNIDADE DE SAUDE MODELO 01",
-    "searchKeywords": ["MODELO", "01"],
-    "neighborhood": "BAIRRO CENTRO",
-    "nurse": "ENFERMEIRO(A) MODELO 01",
+    "cnes": "0000001",
+    "coUf": "25",
+    "sgUf": "PB",
+    "coCep": "58865000",
+    "nuCnpj": null,
+    "dsEmail": null,
+    "noBairro": "CENTRO",
+    "tpGestao": "M",
+    "noFantasia": "PSF UNIDADE DE SAUDE MODELO 01",
+    "nuEndereco": "S/N",
+    "nuTelefone": null,
+    "noMunicipio": "MUNICIPIO MODELO",
+    "noLogradouro": "RUA PRINCIPAL",
+    "stCotaTabela": false,
+    "stExecutante": false,
+    "noComplemento": null,
+    "noRazaoSocial": "PREFEITURA MUNICIPAL MODELO",
+    "stSolicitante": true,
+    "stSolicitaFora": false,
+    "coMunicipioIbge": "251390",
+    "coNaturezaJuridica": "1031",
+    "coNaturezaOrganizacao": null,
+    "address": "RUA PRINCIPAL, S/N - CENTRO",
+    "nurseName": "ENFERMEIRO(A) MODELO 01",
+    "isActive": true,
     "agents": [
-      { "name": "AGENTE COMUNITARIO 01", "phoneRaw": "98888-0001", "microArea": "01" },
-      { "name": "AGENTE COMUNITARIO 02", "phoneRaw": "98888-0002", "microArea": "02" },
-      { "name": "AGENTE COMUNITARIO 03", "phoneRaw": "98888-0003", "microArea": "03" }
+      {
+        "name": "AGENTE COMUNITARIO 01",
+        "phoneRaw": "83988880001",
+        "phoneFormatted": "(83) 98888-0001",
+        "microArea": "01",
+        "isActive": true
+      },
+      {
+        "name": "AGENTE COMUNITARIO 02",
+        "phoneRaw": "83988880002",
+        "phoneFormatted": "(83) 98888-0002",
+        "microArea": "02",
+        "isActive": true
+      }
     ]
   },
   {
-    "name": "PSF UNIDADE DE SAUDE MODELO 02",
-    "searchKeywords": ["MODELO", "02"],
-    "neighborhood": "BAIRRO SÃO BERNARDO",
-    "nurse": "ENFERMEIRO(A) MODELO 02",
-    "agents": [
-      { "name": "AGENTE COMUNITARIO 04", "phoneRaw": "98888-0004", "microArea": "04" },
-      { "name": "AGENTE COMUNITARIO 05", "phoneRaw": "98888-0005", "microArea": "05" }
-    ]
+    "name": "POLICLINICA MUNICIPAL MODELO",
+    "cnes": "0000002",
+    "coUf": "25",
+    "sgUf": "PB",
+    "coCep": "58865000",
+    "nuCnpj": null,
+    "dsEmail": null,
+    "noBairro": "CENTRO",
+    "tpGestao": "M",
+    "noFantasia": "POLICLINICA MUNICIPAL MODELO",
+    "nuEndereco": "100",
+    "nuTelefone": null,
+    "noMunicipio": "MUNICIPIO MODELO",
+    "noLogradouro": "AV CENTRAL",
+    "stCotaTabela": false,
+    "stExecutante": true,
+    "noComplemento": null,
+    "noRazaoSocial": "PREFEITURA MUNICIPAL MODELO",
+    "stSolicitante": false,
+    "stSolicitaFora": false,
+    "coMunicipioIbge": "251390",
+    "coNaturezaJuridica": "1031",
+    "coNaturezaOrganizacao": null,
+    "address": "AV CENTRAL, 100 - CENTRO",
+    "nurseName": null,
+    "isActive": true,
+    "agents": []
   }
 ]

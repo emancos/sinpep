@@ -81,9 +81,15 @@ function decodeHtmlEntities(str?: string | null): string {
 }
 
 async function main() {
-  const csvPath = 'd:\\Projetos\\sinpep\\scratch\\DADOS_ABERTOS_MEDICAMENTOS.csv';
-  if (!fs.existsSync(csvPath)) {
-    console.error(`Arquivo não encontrado: ${csvPath}`);
+  const candidates = [
+    process.env.ANVISA_MEDICATIONS_CSV,
+    path.join(__dirname, 'DADOS_ABERTOS_MEDICAMENTOS.csv'),
+    path.resolve(__dirname, '../../../scratch/DADOS_ABERTOS_MEDICAMENTOS.csv'),
+  ].filter((p): p is string => Boolean(p));
+
+  const csvPath = candidates.find((p) => fs.existsSync(p));
+  if (!csvPath) {
+    console.error(`Arquivo DADOS_ABERTOS_MEDICAMENTOS.csv não encontrado. Caminhos verificados:\n- ${candidates.join('\n- ')}`);
     process.exit(1);
   }
 
