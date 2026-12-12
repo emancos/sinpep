@@ -5,6 +5,7 @@ import { sql } from 'drizzle-orm';
 import { CreateMedicationDto } from './dto/create-medication.dto';
 import { UpdateMedicationDto } from './dto/update-medication.dto';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
+import { parseCmedRecord, type RawCmedItem, type ParsedCmedRecord } from './cmed-parser.util';
 import * as fs from 'fs';
 import * as readline from 'readline';
 import * as crypto from 'crypto';
@@ -105,27 +106,41 @@ export class MedicationsService {
   ) {}
 
   /**
-   * Fast autocomplete search used in forms
+   * Fast autocomplete search used in forms.
+   * Deduplica por (nome, dosagem) priorizando medicamentos comercializados no último período
+   * e não restritos ao ambiente hospitalar, evitando duplicações de laboratório/embalagem na prescrição.
    */
   async search(query: string, activeOnly = true, limit = 30) {
     if (!query || query.trim().length < 2) {
       const activeCondition = activeOnly ? sql`WHERE m.is_active = true` : sql``;
       const res = await this.db.execute(sql`
-        SELECT 
-          m.id,
-          m.name,
-          m.substance_description as "substanceDescription",
-          m.dosage,
-          m.substance_with_dosage as "substanceWithDosage",
-          m.category,
-          m.stripe,
-          m.is_active as "isActive",
-          m.complement,
-          l.corporate_name as "laboratory"
-        FROM medications m
-        LEFT JOIN medicine_laboratories l ON l.id = m.laboratory_id
-        ${activeCondition}
-        ORDER BY m.name ASC
+        SELECT * FROM (
+          SELECT DISTINCT ON (UPPER(TRIM(m.name)), UPPER(TRIM(COALESCE(m.dosage, ''))))
+            m.id,
+            m.name,
+            m.substance_description as "substanceDescription",
+            m.dosage,
+            m.substance_with_dosage as "substanceWithDosage",
+            m.presentation,
+            m.category,
+            m.stripe,
+            m.is_active as "isActive",
+            m.is_commercialized as "isCommercialized",
+            m.hospital_restriction as "hospitalRestriction",
+            m.therapeutic_class as "therapeuticClass",
+            m.complement,
+            l.corporate_name as "laboratory"
+          FROM medications m
+          LEFT JOIN medicine_laboratories l ON l.id = m.laboratory_id
+          ${activeCondition}
+          ORDER BY
+            UPPER(TRIM(m.name)),
+            UPPER(TRIM(COALESCE(m.dosage, ''))),
+            m.is_commercialized DESC,
+            m.hospital_restriction ASC,
+            m.is_active DESC
+        ) dedup
+        ORDER BY dedup."isCommercialized" DESC, dedup.name ASC
         LIMIT ${limit};
       `);
       return res.rows.map(row => ({
@@ -147,24 +162,37 @@ export class MedicationsService {
     const prefixMatch = words[0] + '%';
 
     const res = await this.db.execute(sql`
-      SELECT 
-        m.id,
-        m.name,
-        m.substance_description as "substanceDescription",
-        m.dosage,
-        m.substance_with_dosage as "substanceWithDosage",
-        m.category,
-        m.stripe,
-        m.is_active as "isActive",
-        m.complement,
-        l.corporate_name as "laboratory"
-      FROM medications m
-      LEFT JOIN medicine_laboratories l ON l.id = m.laboratory_id
-      WHERE (${combinedWhere}) ${activeCondition}
-      ORDER BY 
-        (m.name ILIKE ${prefixMatch}) DESC,
-        m.is_active DESC,
-        m.name ASC
+      SELECT * FROM (
+        SELECT DISTINCT ON (UPPER(TRIM(m.name)), UPPER(TRIM(COALESCE(m.dosage, ''))))
+          m.id,
+          m.name,
+          m.substance_description as "substanceDescription",
+          m.dosage,
+          m.substance_with_dosage as "substanceWithDosage",
+          m.presentation,
+          m.category,
+          m.stripe,
+          m.is_active as "isActive",
+          m.is_commercialized as "isCommercialized",
+          m.hospital_restriction as "hospitalRestriction",
+          m.therapeutic_class as "therapeuticClass",
+          m.complement,
+          l.corporate_name as "laboratory"
+        FROM medications m
+        LEFT JOIN medicine_laboratories l ON l.id = m.laboratory_id
+        WHERE (${combinedWhere}) ${activeCondition}
+        ORDER BY
+          UPPER(TRIM(m.name)),
+          UPPER(TRIM(COALESCE(m.dosage, ''))),
+          m.is_commercialized DESC,
+          m.hospital_restriction ASC,
+          m.is_active DESC
+      ) dedup
+      ORDER BY
+        (dedup.name ILIKE ${prefixMatch}) DESC,
+        dedup."isCommercialized" DESC,
+        dedup."hospitalRestriction" ASC,
+        dedup.name ASC
       LIMIT ${limit};
     `);
 
@@ -176,6 +204,139 @@ export class MedicationsService {
       complement: decodeHtmlEntities(row.complement as string),
       laboratory: decodeHtmlEntities(row.laboratory as string),
     }));
+  }
+
+  /**
+   * Importação mensal idempotente da Lista CMED completa (JSON) via upload administrativo.
+   * Utiliza ggrem_code como chave única natural (0 duplicados) e extrai dosagens automaticamente.
+   */
+  async importCmedJsonFile(filePath: string) {
+    if (!fs.existsSync(filePath)) {
+      throw new BadRequestException('Arquivo JSON da CMED não encontrado.');
+    }
+
+    let rawData: any;
+    try {
+      rawData = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+    } catch {
+      throw new BadRequestException('O arquivo enviado não é um JSON válido da Lista CMED.');
+    }
+
+    const items: RawCmedItem[] = Array.isArray(rawData)
+      ? rawData
+      : Array.isArray(rawData?.data)
+        ? rawData.data
+        : Array.isArray(rawData?.content)
+          ? rawData.content
+          : [];
+
+    if (items.length === 0) {
+      throw new BadRequestException('Nenhum registro de medicamento encontrado no JSON enviado.');
+    }
+
+    const parsed: ParsedCmedRecord[] = [];
+    for (const item of items) {
+      const rec = parseCmedRecord(item);
+      if (rec) parsed.push(rec);
+    }
+
+    const labIdByCnpj = new Map<string, string>();
+    const existingLabs = await this.db.execute(sql`SELECT id, cnpj FROM medicine_laboratories`);
+    for (const row of existingLabs.rows as any[]) {
+      if (row.cnpj) labIdByCnpj.set(String(row.cnpj).replace(/\D/g, ''), row.id);
+    }
+
+    for (const rec of parsed) {
+      if (rec.laboratoryCnpj && rec.laboratoryName && !labIdByCnpj.has(rec.laboratoryCnpj)) {
+        const res = await this.db.execute(sql`
+          INSERT INTO medicine_laboratories (id, cnpj, corporate_name, created_at, updated_at)
+          VALUES (${crypto.randomUUID()}, ${rec.laboratoryCnpj}, ${rec.laboratoryName}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+          ON CONFLICT (cnpj) DO UPDATE SET corporate_name = EXCLUDED.corporate_name, updated_at = CURRENT_TIMESTAMP
+          RETURNING id
+        `);
+        labIdByCnpj.set(rec.laboratoryCnpj, (res.rows[0] as any).id);
+      }
+    }
+
+    const substanceIdByName = new Map<string, string>();
+    const existingSubs = await this.db.execute(sql`SELECT id, name FROM medicine_substances`);
+    for (const row of existingSubs.rows as any[]) {
+      substanceIdByName.set(row.name, row.id);
+    }
+
+    for (const rec of parsed) {
+      for (const subName of rec.substances) {
+        if (!substanceIdByName.has(subName)) {
+          const res = await this.db.execute(sql`
+            INSERT INTO medicine_substances (id, name, created_at)
+            VALUES (${crypto.randomUUID()}, ${subName}, CURRENT_TIMESTAMP)
+            ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+            RETURNING id
+          `);
+          substanceIdByName.set(subName, (res.rows[0] as any).id);
+        }
+      }
+    }
+
+    let upsertedCount = 0;
+    for (const rec of parsed) {
+      const labId = rec.laboratoryCnpj ? labIdByCnpj.get(rec.laboratoryCnpj) || null : null;
+      const upsertRes = await this.db.execute(sql`
+        INSERT INTO medications (
+          id, name, registration_number, ggrem_code, ean, laboratory_id,
+          category, stripe, is_commercialized, hospital_restriction,
+          substance_description, dosage, substance_with_dosage, presentation,
+          complement, atc_code, therapeutic_class, search_text, is_active, status, created_at, updated_at
+        ) VALUES (
+          ${crypto.randomUUID()}, ${rec.name}, ${rec.registrationNumber}, ${rec.ggremCode}, ${rec.ean}, ${labId},
+          ${rec.category}, ${rec.stripe}, ${rec.isCommercialized}, ${rec.hospitalRestriction},
+          ${rec.substanceDescription}, ${rec.dosage}, ${rec.substanceWithDosage}, ${rec.presentation},
+          ${rec.complement}, ${rec.atcCode}, ${rec.therapeuticClass}, ${rec.searchText}, true, 'Ativo', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        )
+        ON CONFLICT (ggrem_code) DO UPDATE SET
+          name = EXCLUDED.name,
+          registration_number = EXCLUDED.registration_number,
+          ean = EXCLUDED.ean,
+          laboratory_id = EXCLUDED.laboratory_id,
+          category = EXCLUDED.category,
+          stripe = EXCLUDED.stripe,
+          is_commercialized = EXCLUDED.is_commercialized,
+          hospital_restriction = EXCLUDED.hospital_restriction,
+          substance_description = EXCLUDED.substance_description,
+          dosage = EXCLUDED.dosage,
+          substance_with_dosage = EXCLUDED.substance_with_dosage,
+          presentation = EXCLUDED.presentation,
+          complement = EXCLUDED.complement,
+          atc_code = EXCLUDED.atc_code,
+          therapeutic_class = EXCLUDED.therapeutic_class,
+          search_text = EXCLUDED.search_text,
+          updated_at = CURRENT_TIMESTAMP
+        RETURNING id
+      `);
+
+      const medId = (upsertRes.rows[0] as any)?.id;
+      if (medId) {
+        const seenSubs = new Set<string>();
+        for (const subName of rec.substances) {
+          const subId = substanceIdByName.get(subName);
+          if (!subId || seenSubs.has(subId)) continue;
+          seenSubs.add(subId);
+          await this.db.execute(sql`
+            INSERT INTO medication_substances (medication_id, substance_id, dosage)
+            VALUES (${medId}, ${subId}, ${rec.dosage})
+            ON CONFLICT (medication_id, substance_id) DO UPDATE SET dosage = EXCLUDED.dosage
+          `);
+        }
+      }
+      upsertedCount++;
+    }
+
+    return {
+      totalRead: items.length,
+      totalUpserted: upsertedCount,
+      laboratoriesCount: labIdByCnpj.size,
+      substancesCount: substanceIdByName.size,
+    };
   }
 
   /**

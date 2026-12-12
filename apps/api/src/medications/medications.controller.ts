@@ -123,4 +123,38 @@ export class MedicationsController {
   async syncLocalCsv() {
     return this.medicationsService.syncLocalCsv();
   }
+
+  @Post('import-cmed')
+  @Permissions('admin:access')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: diskStorage({
+        destination: os.tmpdir(),
+        filename: (_req, file, cb) => {
+          const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
+          cb(null, `cmed-${uniqueSuffix}${path.extname(file.originalname) || '.json'}`);
+        },
+      }),
+      limits: {
+        fileSize: 100 * 1024 * 1024, // 100 MB
+      },
+    }),
+  )
+  async importCmed(@UploadedFile() file: Express.Multer.File) {
+    if (!file) {
+      throw new BadRequestException('Nenhum arquivo JSON da CMED foi enviado.');
+    }
+
+    try {
+      return await this.medicationsService.importCmedJsonFile(file.path);
+    } finally {
+      try {
+        if (fs.existsSync(file.path)) {
+          fs.unlinkSync(file.path);
+        }
+      } catch (e) {
+        console.error('Erro ao remover arquivo temporário CMED:', e);
+      }
+    }
+  }
 }

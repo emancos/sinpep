@@ -42,6 +42,15 @@ export class DatabaseMigrationService implements OnModuleInit {
 
         ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE medical_records ADD COLUMN IF NOT EXISTS return_priority TEXT;
+
+        ALTER TABLE medications ADD COLUMN IF NOT EXISTS ggrem_code TEXT;
+        ALTER TABLE medications ADD COLUMN IF NOT EXISTS ean TEXT;
+        ALTER TABLE medications ADD COLUMN IF NOT EXISTS is_commercialized BOOLEAN NOT NULL DEFAULT true;
+        ALTER TABLE medications ADD COLUMN IF NOT EXISTS hospital_restriction BOOLEAN NOT NULL DEFAULT false;
+        ALTER TABLE medications ADD COLUMN IF NOT EXISTS presentation TEXT;
+        ALTER TABLE medications ADD COLUMN IF NOT EXISTS therapeutic_class TEXT;
+        CREATE UNIQUE INDEX IF NOT EXISTS medications_ggrem_code_key ON medications (ggrem_code);
+        CREATE INDEX IF NOT EXISTS medications_ean_idx ON medications (ean);
       `);
 
       await this.db.execute(sql`
