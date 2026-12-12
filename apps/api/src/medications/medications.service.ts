@@ -208,9 +208,11 @@ export class MedicationsService {
 
   /**
    * Importação mensal idempotente da Lista CMED completa (JSON) via upload administrativo.
-   * Utiliza ggrem_code como chave única natural (0 duplicados) e extrai dosagens automaticamente.
+   * Utiliza ggrem_code como chave única natural (0 duplicados), extrai dosagens automaticamente
+   * e processa em lotes de 500 registros para alta performance.
    */
   async importCmedJsonFile(filePath: string) {
+    const startTime = Date.now();
     if (!fs.existsSync(filePath)) {
       throw new BadRequestException('Arquivo JSON da CMED não encontrado.');
     }
@@ -235,9 +237,16 @@ export class MedicationsService {
     }
 
     const parsed: ParsedCmedRecord[] = [];
+    let totalWithDosage = 0;
+    let totalCommercialized = 0;
+
     for (const item of items) {
       const rec = parseCmedRecord(item);
-      if (rec) parsed.push(rec);
+      if (rec) {
+        parsed.push(rec);
+        if (rec.dosage) totalWithDosage++;
+        if (rec.isCommercialized) totalCommercialized++;
+      }
     }
 
     const labIdByCnpj = new Map<string, string>();
@@ -278,21 +287,29 @@ export class MedicationsService {
       }
     }
 
+    const BATCH_SIZE = 500;
     let upsertedCount = 0;
-    for (const rec of parsed) {
-      const labId = rec.laboratoryCnpj ? labIdByCnpj.get(rec.laboratoryCnpj) || null : null;
+
+    for (let i = 0; i < parsed.length; i += BATCH_SIZE) {
+      const batch = parsed.slice(i, i + BATCH_SIZE);
+
+      const medRowFragments = batch.map((rec) => {
+        const labId = rec.laboratoryCnpj ? labIdByCnpj.get(rec.laboratoryCnpj) || null : null;
+        return sql`(
+          ${crypto.randomUUID()}, ${rec.name}, ${rec.registrationNumber}, ${rec.ggremCode}, ${rec.ean}, ${labId},
+          ${rec.category}, ${rec.stripe}, ${rec.isCommercialized}, ${rec.hospitalRestriction},
+          ${rec.substanceDescription}, ${rec.dosage}, ${rec.substanceWithDosage}, ${rec.presentation},
+          ${rec.complement}, ${rec.atcCode}, ${rec.therapeuticClass}, ${rec.searchText}, true, 'Ativo', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        )`;
+      });
+
       const upsertRes = await this.db.execute(sql`
         INSERT INTO medications (
           id, name, registration_number, ggrem_code, ean, laboratory_id,
           category, stripe, is_commercialized, hospital_restriction,
           substance_description, dosage, substance_with_dosage, presentation,
           complement, atc_code, therapeutic_class, search_text, is_active, status, created_at, updated_at
-        ) VALUES (
-          ${crypto.randomUUID()}, ${rec.name}, ${rec.registrationNumber}, ${rec.ggremCode}, ${rec.ean}, ${labId},
-          ${rec.category}, ${rec.stripe}, ${rec.isCommercialized}, ${rec.hospitalRestriction},
-          ${rec.substanceDescription}, ${rec.dosage}, ${rec.substanceWithDosage}, ${rec.presentation},
-          ${rec.complement}, ${rec.atcCode}, ${rec.therapeuticClass}, ${rec.searchText}, true, 'Ativo', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-        )
+        ) VALUES ${sql.join(medRowFragments, sql`, `)}
         ON CONFLICT (ggrem_code) DO UPDATE SET
           name = EXCLUDED.name,
           registration_number = EXCLUDED.registration_number,
@@ -311,32 +328,71 @@ export class MedicationsService {
           therapeutic_class = EXCLUDED.therapeutic_class,
           search_text = EXCLUDED.search_text,
           updated_at = CURRENT_TIMESTAMP
-        RETURNING id
+        RETURNING id, ggrem_code
       `);
 
-      const medId = (upsertRes.rows[0] as any)?.id;
-      if (medId) {
+      const medIdByGgrem = new Map<string, string>();
+      for (const row of upsertRes.rows as any[]) {
+        medIdByGgrem.set(row.ggrem_code, row.id);
+      }
+
+      const relFragments: any[] = [];
+      for (const rec of batch) {
+        const medId = medIdByGgrem.get(rec.ggremCode);
+        if (!medId) continue;
         const seenSubs = new Set<string>();
         for (const subName of rec.substances) {
           const subId = substanceIdByName.get(subName);
           if (!subId || seenSubs.has(subId)) continue;
           seenSubs.add(subId);
-          await this.db.execute(sql`
-            INSERT INTO medication_substances (medication_id, substance_id, dosage)
-            VALUES (${medId}, ${subId}, ${rec.dosage})
-            ON CONFLICT (medication_id, substance_id) DO UPDATE SET dosage = EXCLUDED.dosage
-          `);
+          relFragments.push(sql`(${medId}::uuid, ${subId}::uuid, ${rec.dosage})`);
         }
       }
-      upsertedCount++;
+
+      if (relFragments.length > 0) {
+        await this.db.execute(sql`
+          INSERT INTO medication_substances (medication_id, substance_id, dosage)
+          VALUES ${sql.join(relFragments, sql`, `)}
+          ON CONFLICT (medication_id, substance_id) DO UPDATE SET dosage = EXCLUDED.dosage
+        `);
+      }
+
+      upsertedCount += batch.length;
     }
 
     return {
+      success: true,
       totalRead: items.length,
-      totalUpserted: upsertedCount,
+      totalProcessed: upsertedCount,
+      totalActive: upsertedCount,
+      totalWithDosage,
+      totalCommercialized,
+      durationMs: Date.now() - startTime,
       laboratoriesCount: labIdByCnpj.size,
       substancesCount: substanceIdByName.size,
     };
+  }
+
+  /**
+   * Sincroniza a partir do arquivo JSON CMED pré-carregado no servidor
+   */
+  async syncLocalCmed() {
+    const pathMod = require('path');
+    const candidates = [
+      process.env.CMED_JSON_PATH,
+      pathMod.resolve(process.cwd(), 'scripts/lista-cmed-completa.json'),
+      pathMod.resolve(process.cwd(), '../../scratch/lista-cmed-completa.json'),
+      pathMod.resolve(process.cwd(), 'scratch/lista-cmed-completa.json'),
+    ].filter(Boolean);
+
+    const foundPath = candidates.find((p: string) => fs.existsSync(p));
+    if (!foundPath) {
+      throw new BadRequestException(
+        'Arquivo local lista-cmed-completa.json não encontrado no servidor. Envie o arquivo JSON na aba de upload.',
+      );
+    }
+
+    return this.importCmedJsonFile(foundPath);
   }
 
   /**

@@ -157,4 +157,10 @@ export class MedicationsController {
       }
     }
   }
+
+  @Post('sync-local-cmed')
+  @Permissions('admin:access')
+  async syncLocalCmed() {
+    return this.medicationsService.syncLocalCmed();
+  }
 }
