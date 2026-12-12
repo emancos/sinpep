@@ -126,10 +126,42 @@ export interface ImportCsvResponse {
   totalProcessed: number;
   totalActive: number;
   totalWithDosage: number;
+  totalCommercialized?: number;
   durationMs: number;
   laboratoriesCount: number;
   substancesCount: number;
 }
+
+export const importMedicationsCmed = async (
+  file: File,
+  token: string,
+  onUploadProgress?: (progressEvent: any) => void
+): Promise<ImportCsvResponse> => {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const res = await axios.post(`${apiUrl}/medications/import-cmed`, formData, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'multipart/form-data',
+    },
+    timeout: 300000, // 5 minutes timeout for full CMED JSON
+    onUploadProgress,
+  });
+  return res.data;
+};
+
+export const syncLocalMedicationsCmed = async (token: string): Promise<ImportCsvResponse> => {
+  const res = await axios.post(
+    `${apiUrl}/medications/sync-local-cmed`,
+    {},
+    {
+      headers: { Authorization: `Bearer ${token}` },
+      timeout: 300000,
+    }
+  );
+  return res.data;
+};
 
 export const importMedicationsCsv = async (
   file: File,

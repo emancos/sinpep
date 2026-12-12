@@ -11,8 +11,8 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { 
-  importMedicationsCsv, 
-  syncLocalMedicationsCsv, 
+  importMedicationsCmed, 
+  syncLocalMedicationsCmed, 
   type ImportCsvResponse 
 } from '../../services/medications';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -33,7 +33,7 @@ export const ImportMedicationsModal: React.FC<Props> = ({ isOpen, onClose }) => 
 
   const uploadMutation = useMutation({
     mutationFn: (file: File) =>
-      importMedicationsCsv(file, token!, (progressEvent) => {
+      importMedicationsCmed(file, token!, (progressEvent) => {
         if (progressEvent.total) {
           const percentCompleted = Math.round((progressEvent.loaded * 100) / progressEvent.total);
           setUploadProgress(percentCompleted);
@@ -43,10 +43,10 @@ export const ImportMedicationsModal: React.FC<Props> = ({ isOpen, onClose }) => 
       setImportResult(data);
       queryClient.invalidateQueries({ queryKey: ['medications'] });
       queryClient.invalidateQueries({ queryKey: ['medication-stats'] });
-      toast.success('Carga de medicamentos da ANVISA concluída com sucesso!');
+      toast.success('Carga da Lista CMED (ANVISA) concluída com sucesso!');
     },
     onError: (err: any) => {
-      toast.error(err?.response?.data?.message || 'Erro durante a importação do CSV.');
+      toast.error(err?.response?.data?.message || 'Erro durante a importação do arquivo JSON da CMED.');
     },
     onSettled: () => {
       setUploadProgress(null);
@@ -54,15 +54,15 @@ export const ImportMedicationsModal: React.FC<Props> = ({ isOpen, onClose }) => 
   });
 
   const syncLocalMutation = useMutation({
-    mutationFn: () => syncLocalMedicationsCsv(token!),
+    mutationFn: () => syncLocalMedicationsCmed(token!),
     onSuccess: (data) => {
       setImportResult(data);
       queryClient.invalidateQueries({ queryKey: ['medications'] });
       queryClient.invalidateQueries({ queryKey: ['medication-stats'] });
-      toast.success('Base de medicamentos sincronizada com sucesso a partir do arquivo local!');
+      toast.success('Base de medicamentos sincronizada com sucesso a partir do JSON CMED local!');
     },
     onError: (err: any) => {
-      toast.error(err?.response?.data?.message || 'Erro ao sincronizar com arquivo local do servidor.');
+      toast.error(err?.response?.data?.message || 'Erro ao sincronizar com o JSON CMED do servidor.');
     },
   });
 
@@ -73,8 +73,8 @@ export const ImportMedicationsModal: React.FC<Props> = ({ isOpen, onClose }) => 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
-      if (!file.name.toLowerCase().endsWith('.csv')) {
-        toast.error('Selecione um arquivo no formato .csv');
+      if (!file.name.toLowerCase().endsWith('.json')) {
+        toast.error('Selecione um arquivo no formato .json da Lista CMED');
         return;
       }
       setSelectedFile(file);
@@ -84,7 +84,7 @@ export const ImportMedicationsModal: React.FC<Props> = ({ isOpen, onClose }) => 
 
   const handleStartUpload = () => {
     if (!selectedFile) {
-      toast.error('Selecione um arquivo CSV para continuar.');
+      toast.error('Selecione o arquivo JSON da Lista CMED para continuar.');
       return;
     }
     uploadMutation.mutate(selectedFile);
@@ -107,10 +107,10 @@ export const ImportMedicationsModal: React.FC<Props> = ({ isOpen, onClose }) => 
             </div>
             <div>
               <h3 className="font-bold text-slate-900 dark:text-white text-base">
-                Importação / Atualização de Medicamentos (ANVISA)
+                Importação / Atualização da Lista CMED (ANVISA)
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Atualize o catálogo oficial a partir de arquivos de dados abertos
+                Atualize o catálogo oficial com dosagens e apresentações a partir do JSON da CMED
               </p>
             </div>
           </div>
@@ -137,7 +137,7 @@ export const ImportMedicationsModal: React.FC<Props> = ({ isOpen, onClose }) => 
                 : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
             }`}
           >
-            <Upload className="w-4 h-4" /> Enviar Novo Arquivo CSV
+            <Upload className="w-4 h-4" /> Enviar Novo Arquivo JSON (CMED)
           </button>
           <button
             type="button"
@@ -210,26 +210,26 @@ export const ImportMedicationsModal: React.FC<Props> = ({ isOpen, onClose }) => 
           ) : activeTab === 'upload' ? (
             <div className="space-y-4">
               <div className="text-xs text-slate-500 dark:text-slate-400">
-                O arquivo deve ser o arquivo CSV oficial de dados abertos da ANVISA (codificado em Latin-1 / UTF-8 com separador ponto e vírgula <code>;</code>).
+                Envie o arquivo <strong>JSON oficial da Lista CMED completa</strong> (<code>lista-cmed-completa.json</code>). O sistema extrai automaticamente dosagens, apresentações, princípios ativos, laboratórios e evita duplicidades pelo código GGREM.
               </div>
 
               {/* Upload Drop Area */}
               <label className="border-2 border-dashed border-slate-300 dark:border-slate-600 hover:border-blue-500 dark:hover:border-blue-400 rounded-lg p-6 flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors bg-slate-50/50 dark:bg-slate-900/40">
                 <input
                   type="file"
-                  accept=".csv"
+                  accept=".json,application/json"
                   onChange={handleFileChange}
                   disabled={isProcessing}
                   className="hidden"
                 />
                 <FileText className="w-10 h-10 text-slate-400" />
                 <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                  {selectedFile ? selectedFile.name : 'Clique para selecionar o arquivo CSV'}
+                  {selectedFile ? selectedFile.name : 'Clique para selecionar o arquivo JSON da CMED'}
                 </span>
                 <span className="text-xs text-slate-400">
                   {selectedFile 
                     ? `${(selectedFile.size / (1024 * 1024)).toFixed(2)} MB selecionado`
-                    : 'Formatos suportados: .csv (até 300MB)'}
+                    : 'Formato suportado: .json (até 100MB)'}
                 </span>
               </label>
 
@@ -251,7 +251,7 @@ export const ImportMedicationsModal: React.FC<Props> = ({ isOpen, onClose }) => 
               {uploadMutation.isPending && uploadProgress === 100 && (
                 <div className="p-3 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-md text-blue-800 dark:text-blue-300 text-xs flex items-center gap-2 animate-pulse">
                   <Loader2 className="w-4 h-4 animate-spin text-blue-600 shrink-0" />
-                  Processando registros, normalizando substâncias e atualizando índices no banco de dados. Isso pode levar de 30 a 50 segundos...
+                  Processando registros da Lista CMED, extraindo dosagens e atualizando índices no banco de dados. Isso leva cerca de 15 a 25 segundos...
                 </div>
               )}
             </div>
@@ -263,7 +263,7 @@ export const ImportMedicationsModal: React.FC<Props> = ({ isOpen, onClose }) => 
                   Arquivo Local Pré-carregado
                 </div>
                 <p>
-                  O servidor possui o arquivo <code>scratch/DADOS_ABERTOS_MEDICAMENTOS.csv</code> (~228.800 registros) pronto para sincronização direta em alta velocidade, sem necessidade de upload de rede pelo navegador.
+                  Sincroniza diretamente a partir do arquivo <code>lista-cmed-completa.json</code> (~26.500 registros com dosagens e apresentações) presente no servidor, sem necessidade de upload pelo navegador.
                 </p>
               </div>
 

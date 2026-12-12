@@ -1,13 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { 
-  Pill, 
-  Plus, 
-  Search, 
-  Edit, 
-  Trash2, 
-  CheckCircle2, 
-  Loader2, 
+import {
+  Pill,
+  Plus,
+  Search,
+  Edit,
+  Trash2,
+  CheckCircle2,
+  Loader2,
   Power,
   Upload,
   ArrowUp,
@@ -18,11 +18,11 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { 
-  getMedications, 
-  deleteMedication, 
-  toggleMedicationActive, 
-  type Medication 
+import {
+  getMedications,
+  deleteMedication,
+  toggleMedicationActive,
+  type Medication
 } from '../../services/medications';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useConfirm } from '../../contexts/ConfirmContext';
@@ -196,7 +196,7 @@ export const MedicationsList: React.FC = () => {
               title="Importar ou sincronizar base CSV da ANVISA"
             >
               <Upload className="w-4 h-4" />
-              <span>Importar CSV</span>
+              <span>Lista de Medicamentos</span>
             </button>
 
             <button
@@ -292,8 +292,8 @@ export const MedicationsList: React.FC = () => {
                     const compDisplay = decodeHtmlEntities(med.complement);
 
                     return (
-                      <tr 
-                        key={med.id} 
+                      <tr
+                        key={med.id}
                         className="hover:bg-slate-200 dark:bg-slate-800/20 transition-colors duration-150 group"
                       >
                         {/* Name Column */}
@@ -393,7 +393,7 @@ export const MedicationsList: React.FC = () => {
                                   className={`p-1 border rounded-md transition-all cursor-pointer shadow-md ${med.isActive
                                     ? 'text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 bg-amber-100 dark:bg-amber-500/10 hover:bg-amber-200 dark:hover:bg-amber-500/20 border-amber-200 dark:border-amber-500/20'
                                     : 'text-teal-600 dark:text-teal-400 hover:text-teal-700 dark:hover:text-teal-300 bg-teal-100 dark:bg-teal-500/10 hover:bg-teal-200 dark:hover:bg-teal-500/20 border-teal-200 dark:border-teal-500/20'
-                                  }`}
+                                    }`}
                                   title={med.isActive ? "Desabilitar" : "Habilitar"}
                                 >
                                   <Power className="w-4 h-4" />
@@ -436,31 +436,28 @@ export const MedicationsList: React.FC = () => {
                 return (
                   <div
                     key={med.id}
-                    className={`p-4 rounded-xl border bg-white dark:bg-slate-900 shadow-xs space-y-3 transition-all ${
-                      !med.isActive
+                    className={`p-4 rounded-xl border bg-white dark:bg-slate-900 shadow-xs space-y-3 transition-all ${!med.isActive
                         ? 'border-slate-200 dark:border-slate-800 opacity-75 bg-slate-50/40 dark:bg-slate-950/40'
                         : 'border-slate-200 dark:border-slate-800'
-                    }`}
+                      }`}
                   >
                     {/* Top Row: Ícone + Nome do Medicamento + Status Badge */}
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-start gap-2.5 min-w-0 flex-1">
                         <div
-                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-                            med.isActive
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${med.isActive
                               ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400'
                               : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
-                          }`}
+                            }`}
                         >
                           <Pill className="w-4 h-4" />
                         </div>
                         <div className="min-w-0 flex-1">
                           <h4
-                            className={`font-bold text-sm leading-snug break-words ${
-                              med.isActive
+                            className={`font-bold text-sm leading-snug break-words ${med.isActive
                                 ? 'text-slate-900 dark:text-white'
                                 : 'text-slate-500 dark:text-slate-400 line-through'
-                            }`}
+                              }`}
                           >
                             {rawName}
                           </h4>
@@ -552,11 +549,10 @@ export const MedicationsList: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleToggleActive(med)}
-                            className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                              med.isActive
+                            className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${med.isActive
                                 ? 'border-amber-200 dark:border-amber-800/60 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40'
                                 : 'border-teal-200 dark:border-teal-800/60 text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/40'
-                            }`}
+                              }`}
                             title={med.isActive ? "Desabilitar" : "Habilitar"}
                           >
                             <Power className="w-3.5 h-3.5" />
