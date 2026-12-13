@@ -21,6 +21,7 @@ import {
   TransitionOciStatusDto,
   UpdateOciDefinitionScopeDto,
   UpdateOciEpisodeItemDto,
+  UpsertOciParTargetDto,
 } from './dto/oci.dto';
 import type { SlaSemaphore } from './oci.service';
 
@@ -91,6 +92,29 @@ export class OciController {
       category,
       showAll: showAll === 'true',
     });
+  }
+
+  @Get('indicators')
+  getPmaeIndicators(
+    @Query('competency') competency?: string,
+    @Query('executionScope') executionScope?: string,
+    @Query('specialtyArea') specialtyArea?: string,
+  ) {
+    return this.ociService.getPmaeIndicators({
+      competency,
+      executionScope,
+      specialtyArea,
+    });
+  }
+
+  @Get('par-targets')
+  listParTargets(@Query('competency') competency?: string) {
+    return this.ociService.listParTargets(competency);
+  }
+
+  @Post('par-targets')
+  upsertParTarget(@Request() req: any, @Body() dto: UpsertOciParTargetDto) {
+    return this.ociService.upsertParTarget(req.user, dto);
   }
 
   @Get('episodes')

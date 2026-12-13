@@ -234,3 +234,27 @@ export class BillOciApacDto {
   @IsString()
   billingNotes?: string;
 }
+
+export class UpsertOciParTargetDto {
+  @IsUUID()
+  ociDefinitionId: string;
+
+  @IsString()
+  competency: string; // AAAA-MM
+
+  @IsInt()
+  @Min(0)
+  plannedQuantity: number;
+
+  @IsInt()
+  @Min(0)
+  offeredSlots: number;
+
+  @IsOptional()
+  @IsString()
+  plannedBudget?: string;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}

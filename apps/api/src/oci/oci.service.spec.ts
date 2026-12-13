@@ -3,6 +3,7 @@ import { OCI_CATALOG_35, formatSemanticOciProcedureName } from './oci-catalog.da
 import {
   OciService,
   calculateAgeYears,
+  calculatePmaeIndicators,
   computeEndCompetency,
   computeSlaInfo,
   doesSlotMatchOciProcedure,
@@ -107,6 +108,38 @@ describe('OCI Catalog & Pure Helpers', () => {
         },
       ),
     ).toBe(true);
+  });
+
+  it('should compute the 4 official SES/PB PMAE indicators and target thresholds accurately', () => {
+    const ok = calculatePmaeIndicators({
+      totalRequested: 100,
+      totalScheduled: 90,
+      totalAbsences: 10,
+      totalCompleted: 45,
+      totalParPlanned: 50,
+      totalOfferedSlots: 85,
+    });
+    expect(ok.schedulingRate.value).toBe(90);
+    expect(ok.schedulingRate.isWithinTarget).toBe(true); // > 85%
+    expect(ok.absenteeismRate.value).toBe(10); // 10 / (90 + 10)
+    expect(ok.absenteeismRate.isWithinTarget).toBe(true); // < 20%
+    expect(ok.overloadRate.value).toBe(5.9); // (90 - 85) / 85
+    expect(ok.overloadRate.isWithinTarget).toBe(true); // < 20%
+    expect(ok.parAchievementRate.value).toBe(90); // 45 / 50
+    expect(ok.parAchievementRate.isWithinTarget).toBe(true); // > 85%
+
+    const alert = calculatePmaeIndicators({
+      totalRequested: 100,
+      totalScheduled: 60,
+      totalAbsences: 20,
+      totalCompleted: 20,
+      totalParPlanned: 50,
+      totalOfferedSlots: 40,
+    });
+    expect(alert.schedulingRate.isWithinTarget).toBe(false); // 60% < 85%
+    expect(alert.absenteeismRate.isWithinTarget).toBe(false); // 25% >= 20%
+    expect(alert.overloadRate.isWithinTarget).toBe(false); // 50% >= 20%
+    expect(alert.parAchievementRate.isWithinTarget).toBe(false); // 40% < 85%
   });
 });
 
