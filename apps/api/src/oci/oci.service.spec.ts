@@ -1,10 +1,11 @@
 import { BadRequestException } from '@nestjs/common';
-import { OCI_CATALOG_35 } from './oci-catalog.data';
+import { OCI_CATALOG_35, formatSemanticOciProcedureName } from './oci-catalog.data';
 import {
   OciService,
   calculateAgeYears,
   computeEndCompetency,
   computeSlaInfo,
+  doesSlotMatchOciProcedure,
 } from './oci.service';
 
 describe('OCI Catalog & Pure Helpers', () => {
@@ -51,6 +52,61 @@ describe('OCI Catalog & Pure Helpers', () => {
     const ref = new Date('2026-12-12T00:00:00Z');
     expect(calculateAgeYears('2008-12-11T00:00:00Z', ref)).toBe(18);
     expect(calculateAgeYears('2008-12-13T00:00:00Z', ref)).toBe(17);
+  });
+
+  it('should format generic specialized consultation names semantically by OCI specialty', () => {
+    expect(
+      formatSemanticOciProcedureName(
+        'CONSULTA MÉDICA NA ATENÇÃO ESPECIALIZADA',
+        'ORTOPEDIA',
+        'CONSULTA',
+      ),
+    ).toBe('CONSULTA EM ORTOPEDIA');
+    expect(
+      formatSemanticOciProcedureName(
+        'CONSULTA MÉDICA NA ATENÇÃO ESPECIALIZADA',
+        'CARDIOLOGIA',
+        'CONSULTA',
+      ),
+    ).toBe('CONSULTA EM CARDIOLOGIA');
+    expect(
+      formatSemanticOciProcedureName(
+        'TELECONSULTA MÉDICA NA ATENÇÃO ESPECIALIZADA',
+        'ORTOPEDIA',
+        'TELECONSULTA',
+      ),
+    ).toBe('TELECONSULTA EM ORTOPEDIA');
+    expect(
+      formatSemanticOciProcedureName('ELETROCARDIOGRAMA', 'CARDIOLOGIA', 'EXAME'),
+    ).toBe('ELETROCARDIOGRAMA');
+  });
+
+  it('should strictly filter schedule slots by OCI specialty for consultations and exclude unrelated specialties', () => {
+    expect(
+      doesSlotMatchOciProcedure(
+        { procedureName: 'CONSULTA EM DERMATOLOGIA', doctorSpecialtyNames: ['DERMATOLOGIA'] },
+        { specialtyArea: 'ORTOPEDIA', procedureName: 'CONSULTA EM ORTOPEDIA', category: 'CONSULTA' },
+      ),
+    ).toBe(false);
+
+    expect(
+      doesSlotMatchOciProcedure(
+        { procedureName: 'CONSULTA EM ORTOPEDIA', doctorSpecialtyNames: ['ORTOPEDIA E TRAUMATOLOGIA'] },
+        { specialtyArea: 'ORTOPEDIA', procedureName: 'CONSULTA EM ORTOPEDIA', category: 'CONSULTA' },
+      ),
+    ).toBe(true);
+
+    expect(
+      doesSlotMatchOciProcedure(
+        { procedureCode: '0204060125', procedureName: 'RADIOGRAFIA DE JOELHO' },
+        {
+          specialtyArea: 'ORTOPEDIA',
+          procedureCode: '0204060125',
+          procedureName: 'RADIOGRAFIA COMPATÍVEL COM O CID',
+          category: 'EXAME',
+        },
+      ),
+    ).toBe(true);
   });
 });
 
@@ -153,5 +209,66 @@ describe('OciService Business Rules', () => {
         counterReferralOrientations: 'Retorno à UBS com medicações ajustadas.',
       }),
     ).rejects.toThrow(/procedimentos obrigatórios pendentes: ELETROCARDIOGRAMA/i);
+  });
+
+  it('should block direct Kanban transition to FATURADA without APAC audit', async () => {
+    const db = createMockDb([
+      [{ id: 'ep1', status: 'PRONTA_FATURAMENTO' }],
+    ]);
+    const service = new OciService(db as any);
+
+    await expect(
+      service.transitionEpisodeStatus('ep1', { status: 'FATURADA' }),
+    ).rejects.toThrow(/Auditoria & Fechamento APAC/i);
+  });
+
+  it('should block APAC billing for REGIONAL_EXTERNA OCI episodes', async () => {
+    const db = createMockDb([
+      [{ id: 'ep-reg', executionScope: 'REGIONAL_EXTERNA', apacNumber: '123' }],
+    ]);
+    const service = new OciService(db as any);
+
+    await expect(
+      service.billEpisodeApac({ id: 'u1' }, 'ep-reg', {}),
+    ).rejects.toThrow(/Apenas OCIs de execução municipal são faturadas/i);
+  });
+
+  it('should block APAC billing when mandatory procedures are pending', async () => {
+    const db = createMockDb([
+      [{ id: 'ep1', patientId: 'p1', executionScope: 'MUNICIPAL', apacNumber: '2526200014891' }],
+      [{ id: 'p1', cpf: '04581293410' }],
+      [{ id: 'it1', procedureName: 'ELETROCARDIOGRAMA', isMandatory: true, status: 'AGENDADO' }],
+    ]);
+    const service = new OciService(db as any);
+
+    await expect(
+      service.billEpisodeApac({ id: 'u1' }, 'ep1', {}),
+    ).rejects.toThrow(/procedimentos obrigatórios pendentes/i);
+  });
+
+  it('should reject scheduling an unavailable schedule_slot', async () => {
+    const db = createMockDb([
+      [{ id: 'ep1', patientId: 'p1', status: 'AUTORIZADA' }],
+      [{ id: 'it1', episodeId: 'ep1', scheduleSlotId: null }],
+      [{ id: 'slot-1', status: 'AGENDADO', date: '2026-12-20', time: '08:00' }],
+    ]);
+    const service = new OciService(db as any);
+
+    await expect(
+      service.scheduleEpisodeItem({ id: 'u1' }, 'ep1', 'it1', { scheduleSlotId: 'slot-1' }),
+    ).rejects.toThrow(/não está mais disponível/i);
+  });
+
+  it('should free schedule_slot and increment absenceCount when recording patient absence', async () => {
+    const db = createMockDb([
+      [{ id: 'it1', episodeId: 'ep1', scheduleSlotId: 'slot-99', absenceCount: 1 }],
+    ]);
+    const service = new OciService(db as any);
+    jest.spyOn(service, 'getEpisodeById').mockResolvedValue({ id: 'ep1', status: 'EM_EXECUCAO' } as any);
+
+    await service.recordItemAbsence('ep1', 'it1', { reason: 'Paciente não compareceu' });
+
+    expect(db.update).toHaveBeenCalledTimes(2);
+    expect(service.getEpisodeById).toHaveBeenCalledWith('ep1');
   });
 });

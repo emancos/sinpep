@@ -177,3 +177,60 @@ export class ConcludeOciEpisodeDto {
   @IsBoolean()
   forceWithoutMandatory?: boolean;
 }
+
+export const OCI_KANBAN_STATUSES = [
+  'SOLICITADA',
+  'DEVOLVIDA',
+  'AUTORIZADA',
+  'EM_EXECUCAO',
+  'AGUARDANDO_EXAMES',
+  'AGUARDANDO_RETORNO',
+  'CONCLUIDA',
+  'PRONTA_FATURAMENTO',
+  'FATURADA',
+  'CANCELADA',
+  'NEGADA',
+] as const;
+
+export class ScheduleOciItemDto {
+  @IsOptional()
+  @IsUUID()
+  scheduleSlotId?: string;
+
+  @IsOptional()
+  @IsString()
+  scheduledDate?: string; // YYYY-MM-DD
+
+  @IsOptional()
+  @IsString()
+  scheduledTime?: string; // HH:mm
+
+  @IsOptional()
+  @IsString()
+  executingUnitName?: string;
+
+  @IsOptional()
+  @IsString()
+  preparationNotes?: string;
+}
+
+export class RecordOciAbsenceDto {
+  @IsOptional()
+  @IsString()
+  reason?: string;
+}
+
+export class TransitionOciStatusDto {
+  @IsIn(OCI_KANBAN_STATUSES)
+  status: (typeof OCI_KANBAN_STATUSES)[number];
+}
+
+export class BillOciApacDto {
+  @IsOptional()
+  @IsString()
+  billingCompetency?: string; // AAAA-MM
+
+  @IsOptional()
+  @IsString()
+  billingNotes?: string;
+}

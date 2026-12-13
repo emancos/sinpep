@@ -13,11 +13,16 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OciService } from './oci.service';
 import {
   AuthorizeOciEpisodeDto,
+  BillOciApacDto,
   ConcludeOciEpisodeDto,
   CreateOciEpisodeDto,
+  RecordOciAbsenceDto,
+  ScheduleOciItemDto,
+  TransitionOciStatusDto,
   UpdateOciDefinitionScopeDto,
   UpdateOciEpisodeItemDto,
 } from './dto/oci.dto';
+import type { SlaSemaphore } from './oci.service';
 
 @Controller('oci')
 @UseGuards(JwtAuthGuard)
@@ -46,6 +51,46 @@ export class OciController {
     @Body() dto: UpdateOciDefinitionScopeDto,
   ) {
     return this.ociService.updateDefinitionScope(req.user, id, dto);
+  }
+
+  @Get('kanban')
+  getKanbanBoard(
+    @Query('executionScope') executionScope?: string,
+    @Query('specialtyArea') specialtyArea?: string,
+    @Query('slaSemaphore') slaSemaphore?: SlaSemaphore,
+    @Query('search') search?: string,
+  ) {
+    return this.ociService.getKanbanBoard({
+      executionScope,
+      specialtyArea,
+      slaSemaphore,
+      search,
+    });
+  }
+
+  @Get('available-slots')
+  listAvailableSlots(
+    @Query('dateFrom') dateFrom?: string,
+    @Query('dateTo') dateTo?: string,
+    @Query('executingHealthCenterId') executingHealthCenterId?: string,
+    @Query('search') search?: string,
+    @Query('specialtyArea') specialtyArea?: string,
+    @Query('procedureCode') procedureCode?: string,
+    @Query('procedureName') procedureName?: string,
+    @Query('category') category?: string,
+    @Query('showAll') showAll?: string,
+  ) {
+    return this.ociService.listAvailableSlots({
+      dateFrom,
+      dateTo,
+      executingHealthCenterId,
+      search,
+      specialtyArea,
+      procedureCode,
+      procedureName,
+      category,
+      showAll: showAll === 'true',
+    });
   }
 
   @Get('episodes')
@@ -96,6 +141,42 @@ export class OciController {
     @Body() dto: UpdateOciEpisodeItemDto,
   ) {
     return this.ociService.updateEpisodeItem(id, itemId, dto);
+  }
+
+  @Patch('episodes/:id/items/:itemId/schedule')
+  scheduleEpisodeItem(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Param('itemId') itemId: string,
+    @Body() dto: ScheduleOciItemDto,
+  ) {
+    return this.ociService.scheduleEpisodeItem(req.user, id, itemId, dto);
+  }
+
+  @Patch('episodes/:id/items/:itemId/absence')
+  recordItemAbsence(
+    @Param('id') id: string,
+    @Param('itemId') itemId: string,
+    @Body() dto: RecordOciAbsenceDto,
+  ) {
+    return this.ociService.recordItemAbsence(id, itemId, dto);
+  }
+
+  @Patch('episodes/:id/transition')
+  transitionEpisodeStatus(
+    @Param('id') id: string,
+    @Body() dto: TransitionOciStatusDto,
+  ) {
+    return this.ociService.transitionEpisodeStatus(id, dto);
+  }
+
+  @Patch('episodes/:id/bill')
+  billEpisodeApac(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() dto: BillOciApacDto,
+  ) {
+    return this.ociService.billEpisodeApac(req.user, id, dto);
   }
 
   @Patch('episodes/:id/conclude')

@@ -6,15 +6,19 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { eq, desc, and, inArray, asc } from 'drizzle-orm';
+import { eq, desc, and, inArray, asc, gte, lte } from 'drizzle-orm';
 import * as crypto from 'crypto';
 import * as schema from '../database/schema';
 import { DATABASE_CONNECTION } from '../database/database.constants';
-import { OCI_CATALOG_35 } from './oci-catalog.data';
+import { OCI_CATALOG_35, formatSemanticOciProcedureName } from './oci-catalog.data';
 import {
   AuthorizeOciEpisodeDto,
+  BillOciApacDto,
   ConcludeOciEpisodeDto,
   CreateOciEpisodeDto,
+  RecordOciAbsenceDto,
+  ScheduleOciItemDto,
+  TransitionOciStatusDto,
   UpdateOciDefinitionScopeDto,
   UpdateOciEpisodeItemDto,
 } from './dto/oci.dto';
@@ -74,6 +78,94 @@ export function computeSlaInfo(
   return { daysElapsed, daysRemaining, semaphore: 'VERDE' };
 }
 
+function normalizeText(value?: string | null): string {
+  return (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .trim();
+}
+
+const SPECIALTY_KEYWORDS: Record<string, string[]> = {
+  CARDIOLOGIA: ['CARDIOL', '225120'],
+  ORTOPEDIA: ['ORTOPED', 'TRAUMATOL', '225270'],
+  ONCOLOGIA: ['ONCOL', 'MASTOL', 'UROLOG', 'GASTRO', 'PROCTO', 'GINEC', 'CANCER', '225121'],
+  OFTALMOLOGIA: ['OFTALM', '225265'],
+  OTORRINOLARINGOLOGIA: ['OTORRIN', '225275'],
+  GINECOLOGIA: ['GINEC', 'OBSTETR', '225250'],
+};
+
+const EXAM_KEYWORDS_STOPWORDS = new Set([
+  'DE', 'DA', 'DO', 'DAS', 'DOS', 'EM', 'NO', 'NA', 'COM', 'SEM', 'POR', 'PARA', 'E', 'OU',
+  'COMPATIVEL', 'CID', 'TIPO', 'VIA', 'PELO', 'SISTEMA', 'EXAME', 'EXAMES', 'RECURSOS', 'AVALIACAO',
+]);
+
+export function doesSlotMatchOciProcedure(
+  slotInfo: {
+    procedureCode?: string | null;
+    procedureName?: string | null;
+    procedureGroupName?: string | null;
+    doctorSpecialtyNames?: string[];
+    scheduleCbo?: string | null;
+    scheduleType?: string | null;
+  },
+  filter: {
+    specialtyArea?: string;
+    procedureCode?: string;
+    procedureName?: string;
+    category?: string;
+  },
+): boolean {
+  const category = (filter.category || '').toUpperCase();
+  const specialty = (filter.specialtyArea || '').toUpperCase();
+  const haystack = normalizeText(
+    [
+      slotInfo.procedureName,
+      slotInfo.procedureGroupName,
+      ...(slotInfo.doctorSpecialtyNames || []),
+      slotInfo.scheduleCbo,
+    ]
+      .filter(Boolean)
+      .join(' '),
+  );
+
+  // 1. Consultas / Retornos / Teleconsultas: exige correspondência com a especialidade da OCI
+  if (['CONSULTA', 'RETORNO', 'TELECONSULTA'].includes(category)) {
+    const keywords = SPECIALTY_KEYWORDS[specialty] || (specialty ? [normalizeText(specialty)] : []);
+    if (keywords.length === 0) return true;
+    return keywords.some((kw) => haystack.includes(kw));
+  }
+
+  // 2. Exames: casa por código SIGTAP exato OU por palavras-chave semânticas do exame
+  if (category === 'EXAME') {
+    const targetCode = (filter.procedureCode || '').replace(/\D/g, '');
+    const slotCode = (slotInfo.procedureCode || '').replace(/\D/g, '');
+    if (targetCode && slotCode && targetCode === slotCode) {
+      return true;
+    }
+
+    const procWords = normalizeText(filter.procedureName)
+      .replace(/[^A-Z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 4 && !EXAM_KEYWORDS_STOPWORDS.has(w));
+
+    if (procWords.length > 0) {
+      // Mapeia abreviações comuns (ex: RADIOGRAFIA -> RX, ULTRASSONOGRAFIA -> USG, ELETROCARDIOGRAMA -> ECG)
+      const expanded = new Set(procWords);
+      if (procWords.some((w) => w.startsWith('RADIOGRAF'))) expanded.add('RAIO');
+      if (procWords.some((w) => w.startsWith('ULTRASSON'))) expanded.add('USG');
+      if (procWords.some((w) => w.startsWith('ELETROCARD'))) expanded.add('ECG');
+      if (procWords.some((w) => w.startsWith('ECOCARD'))) expanded.add('ECO');
+      if (procWords.some((w) => w.startsWith('TOMOGRAF'))) expanded.add('TOMO');
+      if (procWords.some((w) => w.startsWith('RESSONANC'))) expanded.add('RESSON');
+
+      return Array.from(expanded).some((kw) => haystack.includes(kw));
+    }
+  }
+
+  return true;
+}
+
 @Injectable()
 export class OciService {
   constructor(
@@ -124,7 +216,7 @@ export class OciService {
           id: crypto.randomUUID(),
           ociDefinitionId: defId,
           sigtapCode: p.sigtapCode,
-          name: p.name,
+          name: formatSemanticOciProcedureName(p.name, item.specialtyArea, p.category),
           category: p.category,
           isMandatory: p.isMandatory,
           maxQuantity: p.maxQuantity ?? 1,
@@ -179,7 +271,10 @@ export class OciService {
       })
       .map((d) => ({
         ...d,
-        procedures: procsByDef.get(d.id) || [],
+        procedures: (procsByDef.get(d.id) || []).map((p) => ({
+          ...p,
+          name: formatSemanticOciProcedureName(p.name, d.specialtyArea, p.category),
+        })),
       }));
   }
 
@@ -325,7 +420,11 @@ export class OciService {
         episodeId,
         definitionProcedureId: proc.id,
         sigtapCode: proc.sigtapCode,
-        procedureName: proc.name,
+        procedureName: formatSemanticOciProcedureName(
+          proc.name,
+          definition.specialtyArea,
+          proc.category,
+        ),
         category: proc.category,
         isMandatory: proc.isMandatory,
         quantity: 1,
@@ -546,10 +645,19 @@ export class OciService {
       : [];
     const userMap = new Map(relatedUsers.map((u) => [u.id, { id: u.id, name: u.name, email: u.email }]));
 
-    const items = await this.db
+    const rawItems = await this.db
       .select()
       .from(schema.ociEpisodeItems)
       .where(eq(schema.ociEpisodeItems.episodeId, ep.id));
+
+    const items = rawItems.map((it) => ({
+      ...it,
+      procedureName: formatSemanticOciProcedureName(
+        it.procedureName,
+        def?.specialtyArea,
+        it.category,
+      ),
+    }));
 
     const siblingDefinitions = def
       ? await this.listDefinitions({ specialtyArea: def.specialtyArea })
@@ -836,5 +944,492 @@ export class OciService {
       ...updated,
       nextEpisode,
     };
+  }
+
+  /**
+   * Painel Kanban NGC: agrupa episódios por etapa da linha de cuidado com semáforo SLA.
+   */
+  async getKanbanBoard(filters?: {
+    executionScope?: string;
+    specialtyArea?: string;
+    slaSemaphore?: SlaSemaphore;
+    search?: string;
+  }) {
+    const { items, summary } = await this.listEpisodes({
+      executionScope: filters?.executionScope,
+      specialtyArea: filters?.specialtyArea,
+      search: filters?.search,
+    });
+
+    const filtered = filters?.slaSemaphore
+      ? items.filter((e) => e.sla.semaphore === filters.slaSemaphore)
+      : items;
+
+    const columnDefs = [
+      { key: 'SOLICITADA', title: 'Solicitadas (NGR)', statuses: ['SOLICITADA', 'DEVOLVIDA'] },
+      { key: 'AUTORIZADA', title: 'Autorizadas / Agendar', statuses: ['AUTORIZADA'] },
+      { key: 'EM_EXECUCAO', title: '1ª Consulta / Execução', statuses: ['EM_EXECUCAO'] },
+      { key: 'AGUARDANDO_EXAMES', title: 'Em Exames', statuses: ['AGUARDANDO_EXAMES'] },
+      { key: 'AGUARDANDO_RETORNO', title: 'Aguardando Retorno', statuses: ['AGUARDANDO_RETORNO'] },
+      { key: 'PRONTA_FATURAMENTO', title: 'Concluídas / Auditoria APAC', statuses: ['CONCLUIDA', 'PRONTA_FATURAMENTO'] },
+      { key: 'FATURADA', title: 'APAC Faturada', statuses: ['FATURADA'] },
+    ];
+
+    const columns = columnDefs.map((col) => {
+      const colItems = filtered.filter((ep) => col.statuses.includes(ep.status));
+      return {
+        key: col.key,
+        title: col.title,
+        count: colItems.length,
+        items: colItems,
+      };
+    });
+
+    return {
+      columns,
+      summary,
+    };
+  }
+
+  /**
+   * Lista vagas disponíveis nas escalas (schedule_slots) para Agendamento Coordenado (Combo OCI),
+   * filtrando estritamente pelo procedimento/especialidade da OCI (a menos que showAll=true).
+   */
+  async listAvailableSlots(filters?: {
+    dateFrom?: string;
+    dateTo?: string;
+    executingHealthCenterId?: string;
+    search?: string;
+    specialtyArea?: string;
+    procedureCode?: string;
+    procedureName?: string;
+    category?: string;
+    showAll?: boolean;
+  }) {
+    const today = new Date().toISOString().slice(0, 10);
+    const dateFrom = filters?.dateFrom || today;
+    const dateTo =
+      filters?.dateTo ||
+      new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    const slots = await this.db
+      .select()
+      .from(schema.scheduleSlots)
+      .where(
+        and(
+          eq(schema.scheduleSlots.status, 'DISPONIVEL'),
+          gte(schema.scheduleSlots.date, dateFrom),
+          lte(schema.scheduleSlots.date, dateTo),
+        ),
+      )
+      .orderBy(asc(schema.scheduleSlots.date), asc(schema.scheduleSlots.time))
+      .limit(300);
+
+    if (slots.length === 0) return [];
+
+    const schedIds = [...new Set(slots.map((s) => s.scheduleId))];
+    const schedules = await this.db
+      .select()
+      .from(schema.schedules)
+      .where(inArray(schema.schedules.id, schedIds));
+
+    const hcIds = [...new Set(schedules.map((s) => s.executingHealthCenterId))];
+    const docIds = [...new Set(schedules.map((s) => s.doctorId))];
+    const procIds = [...new Set(schedules.map((s) => s.procedureId).filter(Boolean) as string[])];
+    const groupIds = [
+      ...new Set(schedules.map((s) => s.procedureGroupId).filter(Boolean) as string[]),
+    ];
+
+    const [hcs, docs, procs, groups, docSpecs] = await Promise.all([
+      hcIds.length
+        ? this.db.select().from(schema.healthCenters).where(inArray(schema.healthCenters.id, hcIds))
+        : Promise.resolve([]),
+      docIds.length
+        ? this.db.select().from(schema.doctors).where(inArray(schema.doctors.id, docIds))
+        : Promise.resolve([]),
+      procIds.length
+        ? this.db.select().from(schema.procedures).where(inArray(schema.procedures.id, procIds))
+        : Promise.resolve([]),
+      groupIds.length
+        ? this.db
+            .select()
+            .from(schema.procedureGroups)
+            .where(inArray(schema.procedureGroups.id, groupIds))
+        : Promise.resolve([]),
+      docIds.length
+        ? this.db
+            .select()
+            .from(schema.doctorSpecialties)
+            .where(inArray(schema.doctorSpecialties.doctorId, docIds))
+        : Promise.resolve([]),
+    ]);
+
+    const docUserIds = [...new Set(docs.map((d) => d.userId))];
+    const specIds = [...new Set(docSpecs.map((ds) => ds.specialtyId))];
+    const [docUsers, specs] = await Promise.all([
+      docUserIds.length
+        ? this.db.select().from(schema.users).where(inArray(schema.users.id, docUserIds))
+        : Promise.resolve([]),
+      specIds.length
+        ? this.db.select().from(schema.specialties).where(inArray(schema.specialties.id, specIds))
+        : Promise.resolve([]),
+    ]);
+
+    const schedMap = new Map(schedules.map((s) => [s.id, s]));
+    const hcMap = new Map(hcs.map((h) => [h.id, h]));
+    const docMap = new Map(docs.map((d) => [d.id, d]));
+    const userMap = new Map(docUsers.map((u) => [u.id, u]));
+    const procMap = new Map(procs.map((p) => [p.id, p]));
+    const groupMap = new Map(groups.map((g) => [g.id, g]));
+    const specMap = new Map(specs.map((s) => [s.id, s]));
+
+    const specsByDoctor = new Map<string, string[]>();
+    for (const ds of docSpecs) {
+      const sp = specMap.get(ds.specialtyId);
+      if (!sp) continue;
+      const list = specsByDoctor.get(ds.doctorId) || [];
+      list.push(sp.name);
+      specsByDoctor.set(ds.doctorId, list);
+    }
+
+    const searchNorm = (filters?.search || '').trim().toLowerCase();
+
+    return slots
+      .map((slot) => {
+        const sched = schedMap.get(slot.scheduleId);
+        if (!sched || !sched.isActive) return null;
+        if (
+          filters?.executingHealthCenterId &&
+          sched.executingHealthCenterId !== filters.executingHealthCenterId
+        ) {
+          return null;
+        }
+        const hc = hcMap.get(sched.executingHealthCenterId);
+        const doc = docMap.get(sched.doctorId);
+        const docUser = doc ? userMap.get(doc.userId) : null;
+        const proc = sched.procedureId ? procMap.get(sched.procedureId) : null;
+        const group = sched.procedureGroupId ? groupMap.get(sched.procedureGroupId) : null;
+        const doctorSpecialtyNames = specsByDoctor.get(sched.doctorId) || [];
+
+        if (!filters?.showAll && (filters?.specialtyArea || filters?.procedureName || filters?.category)) {
+          const matched = doesSlotMatchOciProcedure(
+            {
+              procedureCode: proc?.code,
+              procedureName: proc?.name,
+              procedureGroupName: group?.name,
+              doctorSpecialtyNames,
+              scheduleCbo: sched.cbo,
+              scheduleType: sched.scheduleType,
+            },
+            {
+              specialtyArea: filters.specialtyArea,
+              procedureCode: filters.procedureCode,
+              procedureName: filters.procedureName,
+              category: filters.category,
+            },
+          );
+          if (!matched) return null;
+        }
+
+        const row = {
+          id: slot.id,
+          scheduleId: slot.scheduleId,
+          date: slot.date,
+          time: slot.time,
+          slotType: slot.slotType,
+          executingHealthCenterId: sched.executingHealthCenterId,
+          executingUnitName: hc?.name || 'Unidade Executante',
+          doctorName: docUser?.name || 'Profissional',
+          procedureName: proc?.name || group?.name || sched.scheduleType,
+          procedureCode: proc?.code || null,
+        };
+
+        if (searchNorm) {
+          const hay = `${row.executingUnitName} ${row.doctorName} ${row.procedureName} ${row.date}`
+            .toLowerCase();
+          if (!hay.includes(searchNorm)) return null;
+        }
+        return row;
+      })
+      .filter(Boolean);
+  }
+
+  /**
+   * Agendamento Coordenado (Combo NGC): vincula vaga real de schedule_slots ou data/local manual ao item da OCI.
+   */
+  async scheduleEpisodeItem(
+    user: any,
+    episodeId: string,
+    itemId: string,
+    dto: ScheduleOciItemDto,
+  ) {
+    const [ep] = await this.db
+      .select()
+      .from(schema.ociEpisodes)
+      .where(eq(schema.ociEpisodes.id, episodeId))
+      .limit(1);
+
+    if (!ep) {
+      throw new NotFoundException('Episódio OCI não encontrado.');
+    }
+
+    const [item] = await this.db
+      .select()
+      .from(schema.ociEpisodeItems)
+      .where(
+        and(eq(schema.ociEpisodeItems.id, itemId), eq(schema.ociEpisodeItems.episodeId, episodeId)),
+      )
+      .limit(1);
+
+    if (!item) {
+      throw new NotFoundException('Procedimento do episódio OCI não encontrado.');
+    }
+
+    const nowIso = new Date().toISOString();
+    let scheduledDate = dto.scheduledDate || item.scheduledDate || null;
+    let scheduledTime = dto.scheduledTime || item.scheduledTime || null;
+    let executingUnitName = dto.executingUnitName?.trim() || item.executingUnitName || null;
+    let scheduleSlotId: string | null = item.scheduleSlotId || null;
+
+    if (dto.scheduleSlotId) {
+      const [slot] = await this.db
+        .select()
+        .from(schema.scheduleSlots)
+        .where(eq(schema.scheduleSlots.id, dto.scheduleSlotId))
+        .limit(1);
+
+      if (!slot) {
+        throw new NotFoundException('Horário da agenda (slot) não encontrado.');
+      }
+      if (slot.status !== 'DISPONIVEL' && slot.id !== item.scheduleSlotId) {
+        throw new BadRequestException('O horário selecionado não está mais disponível.');
+      }
+
+      // Libera slot anterior se o item estiver sendo remarcado
+      if (item.scheduleSlotId && item.scheduleSlotId !== slot.id) {
+        await this.db
+          .update(schema.scheduleSlots)
+          .set({
+            status: 'DISPONIVEL',
+            patientId: null,
+            bookedByUserId: null,
+            bookedAt: null,
+            updatedAt: nowIso,
+          })
+          .where(eq(schema.scheduleSlots.id, item.scheduleSlotId));
+      }
+
+      // Reserva o novo slot
+      await this.db
+        .update(schema.scheduleSlots)
+        .set({
+          status: 'AGENDADO',
+          patientId: ep.patientId,
+          bookedByUserId: user.id || user.userId,
+          bookedAt: nowIso,
+          updatedAt: nowIso,
+        })
+        .where(eq(schema.scheduleSlots.id, slot.id));
+
+      const [sched] = await this.db
+        .select()
+        .from(schema.schedules)
+        .where(eq(schema.schedules.id, slot.scheduleId))
+        .limit(1);
+
+      if (sched && !executingUnitName) {
+        const [hc] = await this.db
+          .select()
+          .from(schema.healthCenters)
+          .where(eq(schema.healthCenters.id, sched.executingHealthCenterId))
+          .limit(1);
+        executingUnitName = hc?.name || executingUnitName;
+      }
+
+      scheduleSlotId = slot.id;
+      scheduledDate = slot.date;
+      scheduledTime = slot.time;
+    }
+
+    if (!scheduledDate) {
+      throw new BadRequestException(
+        'Informe uma vaga da agenda ou uma data de agendamento (YYYY-MM-DD).',
+      );
+    }
+
+    await this.db
+      .update(schema.ociEpisodeItems)
+      .set({
+        status: 'AGENDADO',
+        scheduleSlotId,
+        scheduledDate,
+        scheduledTime,
+        executingUnitName,
+        preparationNotes:
+          dto.preparationNotes !== undefined ? dto.preparationNotes.trim() : item.preparationNotes,
+        updatedAt: nowIso,
+      })
+      .where(eq(schema.ociEpisodeItems.id, itemId));
+
+    // Avança status de AUTORIZADA -> EM_EXECUCAO ao agendar o primeiro item
+    if (ep.status === 'AUTORIZADA') {
+      await this.db
+        .update(schema.ociEpisodes)
+        .set({
+          status: 'EM_EXECUCAO',
+          updatedAt: nowIso,
+        })
+        .where(eq(schema.ociEpisodes.id, episodeId));
+    }
+
+    return this.getEpisodeById(episodeId);
+  }
+
+  /**
+   * Registra falta/absenteísmo do paciente em um procedimento da OCI, liberando o slot na agenda.
+   */
+  async recordItemAbsence(episodeId: string, itemId: string, dto: RecordOciAbsenceDto) {
+    const [item] = await this.db
+      .select()
+      .from(schema.ociEpisodeItems)
+      .where(
+        and(eq(schema.ociEpisodeItems.id, itemId), eq(schema.ociEpisodeItems.episodeId, episodeId)),
+      )
+      .limit(1);
+
+    if (!item) {
+      throw new NotFoundException('Procedimento do episódio OCI não encontrado.');
+    }
+
+    const nowIso = new Date().toISOString();
+
+    // Libera vaga vinculada para evitar desperdício na escala
+    if (item.scheduleSlotId) {
+      await this.db
+        .update(schema.scheduleSlots)
+        .set({
+          status: 'DISPONIVEL',
+          patientId: null,
+          bookedByUserId: null,
+          bookedAt: null,
+          updatedAt: nowIso,
+        })
+        .where(eq(schema.scheduleSlots.id, item.scheduleSlotId));
+    }
+
+    await this.db
+      .update(schema.ociEpisodeItems)
+      .set({
+        status: 'FALTA',
+        scheduleSlotId: null,
+        absenceCount: (item.absenceCount || 0) + 1,
+        lastAbsenceReason: dto.reason?.trim() || 'Paciente não compareceu ao agendamento.',
+        updatedAt: nowIso,
+      })
+      .where(eq(schema.ociEpisodeItems.id, itemId));
+
+    return this.getEpisodeById(episodeId);
+  }
+
+  /**
+   * Movimentação de status pelo painel Kanban NGC.
+   */
+  async transitionEpisodeStatus(id: string, dto: TransitionOciStatusDto) {
+    const [ep] = await this.db
+      .select()
+      .from(schema.ociEpisodes)
+      .where(eq(schema.ociEpisodes.id, id))
+      .limit(1);
+
+    if (!ep) {
+      throw new NotFoundException('Episódio OCI não encontrado.');
+    }
+
+    if (dto.status === 'FATURADA') {
+      throw new BadRequestException(
+        'Para faturar a APAC utilize a ação de Auditoria & Fechamento APAC.',
+      );
+    }
+
+    await this.db
+      .update(schema.ociEpisodes)
+      .set({
+        status: dto.status,
+        updatedAt: new Date().toISOString(),
+      })
+      .where(eq(schema.ociEpisodes.id, id));
+
+    return this.getEpisodeById(id);
+  }
+
+  /**
+   * Auditoria e Fechamento de Faturamento APAC (PRONTA_FATURAMENTO -> FATURADA).
+   */
+  async billEpisodeApac(user: any, id: string, dto: BillOciApacDto) {
+    const [ep] = await this.db
+      .select()
+      .from(schema.ociEpisodes)
+      .where(eq(schema.ociEpisodes.id, id))
+      .limit(1);
+
+    if (!ep) {
+      throw new NotFoundException('Episódio OCI não encontrado.');
+    }
+
+    if (ep.executionScope !== 'MUNICIPAL') {
+      throw new BadRequestException(
+        'Apenas OCIs de execução municipal são faturadas em APAC pelo município.',
+      );
+    }
+
+    const [patient] = await this.db
+      .select()
+      .from(schema.patients)
+      .where(eq(schema.patients.id, ep.patientId))
+      .limit(1);
+
+    if (!patient || (patient.cpf || '').replace(/\D/g, '').length !== 11) {
+      throw new BadRequestException(
+        'Auditoria APAC bloqueada: paciente sem CPF válido (Res. CIB-PB 266/2024).',
+      );
+    }
+
+    if (!ep.apacNumber) {
+      throw new BadRequestException(
+        'Auditoria APAC bloqueada: informe o número da autorização APAC antes de faturar.',
+      );
+    }
+
+    const items = await this.db
+      .select()
+      .from(schema.ociEpisodeItems)
+      .where(eq(schema.ociEpisodeItems.episodeId, id));
+
+    const mandatoryPending = items.filter((i) => i.isMandatory && i.status !== 'REALIZADO');
+    if (mandatoryPending.length > 0) {
+      throw new BadRequestException(
+        `Auditoria APAC bloqueada: procedimentos obrigatórios pendentes (${mandatoryPending.map((m) => m.procedureName).join(', ')}).`,
+      );
+    }
+
+    const now = new Date();
+    const billingCompetency =
+      dto.billingCompetency ||
+      ep.apacStartCompetency ||
+      `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+    await this.db
+      .update(schema.ociEpisodes)
+      .set({
+        status: 'FATURADA',
+        billedByUserId: user.id || user.userId,
+        billedAt: now.toISOString(),
+        billingCompetency,
+        billingNotes: dto.billingNotes?.trim() || null,
+        updatedAt: now.toISOString(),
+      })
+      .where(eq(schema.ociEpisodes.id, id));
+
+    return this.getEpisodeById(id);
   }
 }

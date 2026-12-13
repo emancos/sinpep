@@ -8,6 +8,52 @@ export type OciSpecialtyArea =
 
 export type OciExecutionScope = 'MUNICIPAL' | 'REGIONAL_EXTERNA';
 
+const SPECIALTY_CONSULTATION_LABELS: Record<string, string> = {
+  CARDIOLOGIA: 'CARDIOLOGIA',
+  ORTOPEDIA: 'ORTOPEDIA',
+  ONCOLOGIA: 'ONCOLOGIA',
+  OFTALMOLOGIA: 'OFTALMOLOGIA',
+  OTORRINOLARINGOLOGIA: 'OTORRINOLARINGOLOGIA',
+  GINECOLOGIA: 'GINECOLOGIA',
+};
+
+/**
+ * Converte nomes genéricos SIGTAP (0301010072 / 0301010307) em nomes semânticos por especialidade da OCI.
+ * Ex: "CONSULTA MÉDICA NA ATENÇÃO ESPECIALIZADA" -> "CONSULTA EM ORTOPEDIA".
+ */
+export function formatSemanticOciProcedureName(
+  rawName: string,
+  specialtyArea?: string | null,
+  category?: string | null,
+): string {
+  const name = (rawName || '').trim();
+  const area = (specialtyArea || '').trim().toUpperCase();
+  const label = SPECIALTY_CONSULTATION_LABELS[area] || area;
+  if (!label) return name;
+
+  const upper = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase();
+
+  if (
+    category === 'TELECONSULTA' ||
+    upper.includes('TELECONSULTA MEDICA NA ATENCAO ESPECIALIZADA')
+  ) {
+    return `TELECONSULTA EM ${label}`;
+  }
+
+  if (
+    category === 'CONSULTA' ||
+    upper.includes('CONSULTA MEDICA NA ATENCAO ESPECIALIZADA') ||
+    upper.includes('CONSULTA MEDICA EM ATENCAO ESPECIALIZADA')
+  ) {
+    return `CONSULTA EM ${label}`;
+  }
+
+  return name;
+}
+
 export interface OciCatalogProcedure {
   sigtapCode: string;
   name: string;
