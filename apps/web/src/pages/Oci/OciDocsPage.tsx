@@ -98,7 +98,8 @@ export const OciDocsPage: React.FC = () => {
     if (!html) return;
     const blob = new Blob([html], { type: 'text/html; charset=utf-8' });
     const url = URL.createObjectURL(blob);
-    window.open(url, '_blank', 'noopener,noreferrer');
+    window.open(url, '_blank');
+    navigate('/docs');
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   };
 
