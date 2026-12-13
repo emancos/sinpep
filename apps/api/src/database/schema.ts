@@ -1793,6 +1793,11 @@ export const ociEpisodes = pgTable("oci_episodes", {
   concludedByUserId: uuid("concluded_by_user_id"),
   concludedAt: timestamp("concluded_at", { precision: 3, mode: 'string' }),
 
+  billedByUserId: uuid("billed_by_user_id"),
+  billedAt: timestamp("billed_at", { precision: 3, mode: 'string' }),
+  billingCompetency: text("billing_competency"), // AAAA-MM
+  billingNotes: text("billing_notes"),
+
   createdAt: timestamp("created_at", { precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
   updatedAt: timestamp("updated_at", { precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
@@ -1853,6 +1858,13 @@ export const ociEpisodeItems = pgTable("oci_episode_items", {
   isMandatory: boolean("is_mandatory").default(true).notNull(),
   quantity: integer("quantity").default(1).notNull(),
   status: text("status").default("PENDENTE").notNull(), // PENDENTE | AGENDADO | REALIZADO | NAO_APLICAVEL | FALTA
+  scheduleSlotId: uuid("schedule_slot_id"),
+  scheduledDate: text("scheduled_date"), // YYYY-MM-DD
+  scheduledTime: text("scheduled_time"), // HH:mm
+  executingUnitName: text("executing_unit_name"),
+  preparationNotes: text("preparation_notes"),
+  absenceCount: integer("absence_count").default(0).notNull(),
+  lastAbsenceReason: text("last_absence_reason"),
   medicalRecordId: uuid("medical_record_id"),
   performedAt: text("performed_at"), // YYYY-MM-DD
   resultSummary: text("result_summary"),
@@ -1875,6 +1887,11 @@ export const ociEpisodeItems = pgTable("oci_episode_items", {
     columns: [table.medicalRecordId],
     foreignColumns: [medicalRecords.id],
     name: "oci_episode_items_med_record_id_fkey",
+  }).onUpdate("cascade").onDelete("set null"),
+  foreignKey({
+    columns: [table.scheduleSlotId],
+    foreignColumns: [scheduleSlots.id],
+    name: "oci_episode_items_schedule_slot_id_fkey",
   }).onUpdate("cascade").onDelete("set null"),
 ]);
 
