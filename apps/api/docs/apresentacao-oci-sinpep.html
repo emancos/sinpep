@@ -453,6 +453,29 @@
     .nav-btn:hover { background: rgba(255, 255, 255, 0.22); }
     .nav-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 
+    .nav-btn-close {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      background: rgba(239, 68, 68, 0.18);
+      border: 1px solid rgba(248, 113, 113, 0.35);
+      color: #FCA5A5;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .nav-btn-close:hover {
+      background: rgba(239, 68, 68, 0.35);
+      color: #FFFFFF;
+    }
+
+    body.standalone .nav-btn-close {
+      display: inline-flex;
+    }
+
     .slide-counter {
       font-variant-numeric: tabular-nums;
       font-size: 13px;
@@ -1066,6 +1089,12 @@
       <button class="nav-btn" id="btnNext" onclick="go(1)">Próximo &rarr;</button>
       <button class="nav-btn" onclick="toggleFullscreen()" title="Tela Cheia (F)">Tela Cheia</button>
       <button class="nav-btn" onclick="window.print()" title="Exportar PDF (Ctrl+P)">PDF</button>
+      <button class="nav-btn-close" onclick="window.close()" title="Fechar aba" aria-label="Fechar aba">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
     </div>
   </nav>
 
@@ -1135,6 +1164,10 @@
         toggleFullscreen();
       }
     });
+
+    if (window.self === window.top) {
+      document.body.classList.add('standalone');
+    }
 
     render();
   </script>
