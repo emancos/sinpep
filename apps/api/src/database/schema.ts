@@ -1898,6 +1898,44 @@ export const ociEpisodeItems = pgTable("oci_episode_items", {
 export const ociDefinitionsRelations = relations(ociDefinitions, ({ many }) => ({
   procedures: many(ociDefinitionProcedures),
   episodes: many(ociEpisodes),
+  parTargets: many(ociParTargets),
+}));
+
+export const ociParTargets = pgTable("oci_par_targets", {
+  id: uuid("id").primaryKey().notNull(),
+  ociDefinitionId: uuid("oci_definition_id").notNull(),
+  competency: text("competency").notNull(), // AAAA-MM
+  plannedQuantity: integer("planned_quantity").default(0).notNull(), // Meta PAR prevista
+  offeredSlots: integer("offered_slots").default(0).notNull(), // Capacidade instalada ofertada
+  plannedBudget: numeric("planned_budget", { precision: 12, scale: 2 }).default("0.00"),
+  notes: text("notes"),
+  createdByUserId: uuid("created_by_user_id"),
+  createdAt: timestamp("created_at", { precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+  updatedAt: timestamp("updated_at", { precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+  uniqueIndex("oci_par_targets_def_comp_key").on(table.ociDefinitionId, table.competency),
+  index("oci_par_targets_comp_idx").on(table.competency),
+  foreignKey({
+    columns: [table.ociDefinitionId],
+    foreignColumns: [ociDefinitions.id],
+    name: "oci_par_targets_def_id_fkey",
+  }).onUpdate("cascade").onDelete("cascade"),
+  foreignKey({
+    columns: [table.createdByUserId],
+    foreignColumns: [users.id],
+    name: "oci_par_targets_user_id_fkey",
+  }).onUpdate("cascade").onDelete("set null"),
+]);
+
+export const ociParTargetsRelations = relations(ociParTargets, ({ one }) => ({
+  definition: one(ociDefinitions, {
+    fields: [ociParTargets.ociDefinitionId],
+    references: [ociDefinitions.id],
+  }),
+  createdByUser: one(users, {
+    fields: [ociParTargets.createdByUserId],
+    references: [users.id],
+  }),
 }));
 
 export const ociDefinitionProceduresRelations = relations(ociDefinitionProcedures, ({ one }) => ({
