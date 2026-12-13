@@ -14,6 +14,11 @@ body {
   height: 100%;
 }
 
+/* Impede que containers pais com Tailwind space-y-* / space-x-* apliquem margin em backdrops de modais (fixed inset-0) */
+.fixed.inset-0 {
+  margin: 0 !important;
+}
+
 /* Custom scrollbar for sidebar (activates dynamically when content requires) */
 .custom-sidebar-scroll {
   overflow-y: auto;
