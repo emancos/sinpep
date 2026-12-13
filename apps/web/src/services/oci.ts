@@ -457,4 +457,28 @@ export const ociService = {
     const { data } = await api.post('/oci/par-targets', payload);
     return data;
   },
+
+  async listFlowDocs(): Promise<
+    Array<{
+      slug: string;
+      title: string;
+      category: string;
+      summary: string;
+      slideCount: number;
+    }>
+  > {
+    const { data } = await api.get('/oci/docs');
+    return data;
+  },
+
+  async getFlowDocHtml(slug: string): Promise<string> {
+    const { data } = await api.get(`/oci/docs/${encodeURIComponent(slug)}`, {
+      responseType: 'text',
+    });
+    return data;
+  },
+
+  async getPresentationHtml(): Promise<string> {
+    return this.getFlowDocHtml('fluxo-oci');
+  },
 };

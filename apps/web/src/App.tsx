@@ -52,6 +52,7 @@ import { OciListPage } from './pages/Oci/OciListPage';
 import { CreateOciEpisodePage } from './pages/Oci/CreateOciEpisodePage';
 import { OciEpisodeDetailPage } from './pages/Oci/OciEpisodeDetailPage';
 import { OciIndicatorsPage } from './pages/Oci/OciIndicatorsPage';
+import { OciDocsPage } from './pages/Oci/OciDocsPage';
 import { AboutSystem } from './pages/Public/AboutSystem';
 import { TermsOfUse } from './pages/Public/TermsOfUse';
 import { PrivacyPolicy } from './pages/Public/PrivacyPolicy';
@@ -99,6 +100,9 @@ function App() {
                   <Route path="/oci" element={<OciListPage />} />
                   <Route path="/oci/new" element={<CreateOciEpisodePage />} />
                   <Route path="/oci/indicators" element={<OciIndicatorsPage />} />
+                  <Route path="/oci/docs" element={<OciDocsPage />} />
+                  <Route path="/docs" element={<OciDocsPage />} />
+                  <Route path="/docs/:slug" element={<OciDocsPage />} />
                   <Route path="/oci/:id" element={<OciEpisodeDetailPage />} />
 
                   <Route element={<ProtectedRoute requiredPermission="regulation-solicitor:read" />}>

@@ -25,6 +25,7 @@ import {
   FileSpreadsheet,
   Search,
   Activity,
+  BookOpen,
 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { Breadcrumb } from './Breadcrumb';
@@ -283,7 +284,7 @@ export const Layout = () => {
         </nav>
 
         {/* Footer info in sidebar */}
-        <div className={`p-4 border-t border-white/10 dark:border-[#002244]/50 text-xs flex flex-col gap-1 text-blue-200/70 text-center transition-all duration-300 shrink-0 ${isCollapsed ? 'hidden' : 'flex'}`}>
+        <div className={`p-4 border-t border-white/10 dark:border-[#002244]/50 text-xs flex items-center justify-center gap-2 text-blue-200/70 transition-all duration-300 shrink-0 ${isCollapsed ? 'hidden' : 'flex'}`}>
           <button
             type="button"
             onClick={handleOpenChangelog}
@@ -297,6 +298,19 @@ export const Layout = () => {
               </span>
             )}
           </button>
+          <span className="text-blue-200/30 select-none">|</span>
+          <Link
+            to="/docs"
+            title="Documentação"
+            aria-label="Documentação"
+            className={`inline-flex items-center justify-center transition-colors ${
+              location.pathname.startsWith('/docs')
+                ? 'text-white'
+                : 'text-blue-200/70 hover:text-white'
+            }`}
+          >
+            <BookOpen className="w-4 h-4" />
+          </Link>
         </div>
       </aside>
 
@@ -397,7 +411,7 @@ export const Layout = () => {
         </nav>
 
         {/* Footer info in mobile sidebar */}
-        <div className="p-4 border-t border-white/10 dark:border-[#002244]/50 text-xs flex flex-col gap-1 text-blue-200/70 text-center shrink-0">
+        <div className="p-4 border-t border-white/10 dark:border-[#002244]/50 text-xs flex items-center justify-center gap-2 text-blue-200/70 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -414,6 +428,20 @@ export const Layout = () => {
               </span>
             )}
           </button>
+          <span className="text-blue-200/30 select-none">|</span>
+          <Link
+            to="/docs"
+            onClick={() => setMobileMenuOpen(false)}
+            title="Documentação"
+            aria-label="Documentação"
+            className={`inline-flex items-center justify-center transition-colors ${
+              location.pathname.startsWith('/docs')
+                ? 'text-white'
+                : 'text-blue-200/70 hover:text-white'
+            }`}
+          >
+            <BookOpen className="w-4 h-4" />
+          </Link>
         </div>
       </aside>
 
