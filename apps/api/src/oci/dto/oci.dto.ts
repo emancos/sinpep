@@ -1,0 +1,179 @@
+import {
+  IsString,
+  IsOptional,
+  IsUUID,
+  IsIn,
+  IsInt,
+  Min,
+  IsBoolean,
+  MinLength,
+} from 'class-validator';
+
+export const OCI_EXECUTION_SCOPES = ['MUNICIPAL', 'REGIONAL_EXTERNA'] as const;
+export const OCI_ITEM_STATUSES = [
+  'PENDENTE',
+  'AGENDADO',
+  'REALIZADO',
+  'NAO_APLICAVEL',
+  'FALTA',
+] as const;
+export const OCI_OUTCOME_TYPES = [
+  'ALTA_APS',
+  'PROGRESSAO_OCI',
+  'CIRURGICO',
+  'PARAIBA_CONTRA_CANCER',
+  'AMBULATORIO_ESPECIALIZADO',
+  'OUTRO',
+] as const;
+
+export class UpdateOciDefinitionScopeDto {
+  @IsIn(OCI_EXECUTION_SCOPES)
+  defaultExecutionScope: 'MUNICIPAL' | 'REGIONAL_EXTERNA';
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class CreateOciEpisodeDto {
+  @IsUUID()
+  patientId: string;
+
+  @IsUUID()
+  ociDefinitionId: string;
+
+  @IsOptional()
+  @IsUUID()
+  requestingHealthCenterId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  executingHealthCenterId?: string;
+
+  @IsOptional()
+  @IsIn(OCI_EXECUTION_SCOPES)
+  executionScope?: 'MUNICIPAL' | 'REGIONAL_EXTERNA';
+
+  @IsOptional()
+  @IsString()
+  externalExecutingUnitName?: string;
+
+  @IsOptional()
+  @IsString()
+  externalExecutingUnitCnes?: string;
+
+  @IsOptional()
+  @IsString()
+  sisregKey?: string;
+
+  @IsString()
+  @MinLength(2)
+  cid10Primary: string;
+
+  @IsOptional()
+  @IsString()
+  cid10Secondary?: string;
+
+  @IsOptional()
+  @IsString()
+  cid10Associated?: string;
+
+  @IsString()
+  @MinLength(3)
+  clinicalHypothesis: string;
+
+  @IsString()
+  @MinLength(10)
+  clinicalJustification: string;
+
+  @IsOptional()
+  @IsString()
+  conservativeTreatmentNotes?: string;
+
+  @IsOptional()
+  @IsUUID()
+  parentEpisodeId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  regulationRequestId?: string;
+}
+
+export class AuthorizeOciEpisodeDto {
+  @IsOptional()
+  @IsString()
+  apacNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  sisregKey?: string;
+
+  @IsOptional()
+  @IsUUID()
+  executingHealthCenterId?: string;
+
+  @IsOptional()
+  @IsString()
+  externalExecutingUnitName?: string;
+
+  @IsOptional()
+  @IsString()
+  externalExecutingUnitCnes?: string;
+
+  @IsOptional()
+  @IsString()
+  startCompetency?: string; // AAAA-MM
+}
+
+export class UpdateOciEpisodeItemDto {
+  @IsIn(OCI_ITEM_STATUSES)
+  status: 'PENDENTE' | 'AGENDADO' | 'REALIZADO' | 'NAO_APLICAVEL' | 'FALTA';
+
+  @IsOptional()
+  @IsString()
+  performedAt?: string;
+
+  @IsOptional()
+  @IsString()
+  resultSummary?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  quantity?: number;
+}
+
+export class ConcludeOciEpisodeDto {
+  @IsIn(OCI_OUTCOME_TYPES)
+  outcomeType:
+    | 'ALTA_APS'
+    | 'PROGRESSAO_OCI'
+    | 'CIRURGICO'
+    | 'PARAIBA_CONTRA_CANCER'
+    | 'AMBULATORIO_ESPECIALIZADO'
+    | 'OUTRO';
+
+  @IsOptional()
+  @IsString()
+  outcomeDetails?: string;
+
+  @IsOptional()
+  @IsString()
+  cid10Primary?: string;
+
+  @IsString()
+  @MinLength(5)
+  counterReferralOrientations: string;
+
+  @IsOptional()
+  @IsString()
+  returnConsultationDate?: string;
+
+  @IsOptional()
+  @IsUUID()
+  nextOciDefinitionId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  forceWithoutMandatory?: boolean;
+}
