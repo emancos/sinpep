@@ -38,6 +38,7 @@ COPY --from=builder /app/apps/api/drizzle.config.ts ./apps/api/
 COPY --from=builder /app/apps/api/drizzle ./apps/api/drizzle
 COPY --from=builder /app/apps/api/src/database/schema.ts ./apps/api/src/database/schema.ts
 COPY --from=builder /app/apps/api/scripts/ensure-db.ts ./apps/api/scripts/ensure-db.ts
+COPY --from=builder /app/apps/api/docs ./apps/api/docs
 COPY --from=builder /app/apps/api/dist ./apps/api/dist
 
 WORKDIR /app/apps/api
