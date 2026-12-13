@@ -32,6 +32,55 @@ export const MAX_UNSEEN_ACCESSES = 3;
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: '1.12.0',
+    date: '13 de dezembro de 2026',
+    summary: 'Módulo completo de Gestão de OCIs (PMAE / Agora Tem Especialistas), Indicadores Oficiais SES/PB e nova base CMED de medicamentos.',
+    items: [
+      {
+        type: 'feat',
+        title: 'Gestão Completa de OCIs (PMAE / Agora Tem Especialistas)',
+        description:
+          'Novo módulo de Ofertas de Cuidados Integrados com catálogo oficial das 35 OCIs (execução municipal e referência regional), fluxo de solicitação em 2 etapas com busca de CID-10 no banco, acompanhamento por episódio e integração com o prontuário eletrônico.',
+        module: 'OCIs / PMAE',
+      },
+      {
+        type: 'feat',
+        title: 'Painel Kanban NGC, Agendamento Coordenado e Auditoria APAC',
+        description:
+          'Quadro Kanban operacional com alertas de SLA (30/60 dias), agendamento coordenado filtrado por procedimento e especialidade, controle de absenteísmo, auditoria de fechamento APAC e bloqueio automático de duplicidade no BPA-I.',
+        module: 'OCIs / Regulação / BPA',
+      },
+      {
+        type: 'feat',
+        title: 'Documentos Oficiais OCI em A4 com Zoom Dinâmico',
+        description:
+          'Emissão e impressão padronizada da Ficha de Solicitação, Laudo APAC-OCI com logo oficial do SUS, Ficha de Contrarreferência e Cartão de Itinerário do Paciente, com zoom dinâmico (50% a 250%) sem afetar o restante da tela.',
+        module: 'OCIs / Documentos',
+      },
+      {
+        type: 'feat',
+        title: 'Indicadores Oficiais SES/PB (PMAE) e Metas PAR',
+        description:
+          'Novo painel gerencial com os 4 indicadores oficiais da SES/PB (Conclusão, Produtividade, Oferta Pactuada e Absenteísmo), tempo médio de conclusão (Lead Time) e cadastro anual de metas PAR por OCI.',
+        module: 'OCIs / Indicadores',
+      },
+      {
+        type: 'feat',
+        title: 'Nova Base CMED de Medicamentos com Dosagem e Apresentação',
+        description:
+          'Importação direta do JSON completo da lista CMED (ANVISA) com extração automática de dosagens, apresentações e busca otimizada sem duplicidades no autocomplete de prescrição médica.',
+        module: 'Medicamentos / Prescrição',
+      },
+      {
+        type: 'fix',
+        title: 'Alinhamento de fundo em modais do sistema',
+        description:
+          'Corrigido o espaçamento superior que deixava uma faixa descoberta no fundo escurecido (backdrop) dos modais em telas com layout espaçado.',
+        module: 'Interface',
+      },
+    ],
+  },
+  {
     version: '1.11.0',
     date: '11 de dezembro de 2026',
     summary: 'Importação seletiva do e-SUS Regulação e sincronização otimizada.',
