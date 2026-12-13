@@ -1,8 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { OciApacPrintModal } from '../OciApacPrintModal';
 import { OciCounterReferralPrintModal } from '../OciCounterReferralPrintModal';
 import { OciRequestPrintModal } from '../OciRequestPrintModal';
+import { OciItineraryPrintModal } from '../OciItineraryPrintModal';
 import type { OciEpisode } from '../../../services/oci';
 
 vi.mock('../../../hooks/useMunicipalityBranding', () => ({
@@ -124,6 +125,10 @@ const mockEpisode: OciEpisode = {
       status: 'REALIZADO',
       medicalRecordId: null,
       performedAt: '2026-12-16',
+      scheduledDate: '2026-12-16',
+      scheduledTime: '08:30',
+      executingUnitName: 'POLICLÍNICA MUNICIPAL DE SÃO BENTO',
+      preparationNotes: 'Trazer exames anteriores.',
       resultSummary: 'Consulta realizada',
       excludeFromBpa: true,
     },
@@ -132,12 +137,19 @@ const mockEpisode: OciEpisode = {
 };
 
 describe('OCI Official A4 Print Modals', () => {
-  it('renders OciApacPrintModal with mandatory CPF warning, APAC number and 2-competency validity', () => {
+  it('renders OciApacPrintModal with official SUS logo, mandatory CPF warning, APAC number and interactive zoom', () => {
     render(<OciApacPrintModal isOpen={true} onClose={() => {}} episode={mockEpisode} />);
     expect(screen.getByText(/LAUDO PARA SOLICITAÇÃO\/AUTORIZAÇÃO DE/i)).toBeTruthy();
+    const susLogo = screen.getByAltText(/Logo SUS/i) as HTMLImageElement;
+    expect(susLogo.src).toContain('logo_sus_preto.png');
     expect(screen.getByText(/INSERIR O CPF \(OBRIGATÓRIO\)/i)).toBeTruthy();
     expect(screen.getByText(/2526200014891/)).toBeTruthy();
     expect(screen.getByText(/12\/2026 a 01\/2027/)).toBeTruthy();
+    expect(screen.getByText('100%')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/Aumentar zoom/i));
+    expect(screen.getByText('110%')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Controle dinâmico de zoom/i), { target: { value: '160' } });
+    expect(screen.getByText('160%')).toBeTruthy();
   });
 
   it('renders OciCounterReferralPrintModal with municipality coat of arms and UBS orientations', () => {
@@ -152,5 +164,13 @@ describe('OCI Official A4 Print Modals', () => {
     expect(screen.getAllByText(/FICHA DE SOLICITAÇÃO/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/ELETROCARDIOGRAMA/i)).toBeTruthy();
     expect(screen.getAllByText(/MUNICIPAL/i).length).toBeGreaterThan(0);
+  });
+
+  it('renders OciItineraryPrintModal with scheduled time, preparation notes and coat of arms', () => {
+    render(<OciItineraryPrintModal isOpen={true} onClose={() => {}} episode={mockEpisode} />);
+    expect(screen.getByText(/CARTÃO DE ITINERÁRIO DO CUIDADO/i)).toBeTruthy();
+    expect(screen.getByText(/08:30/)).toBeTruthy();
+    expect(screen.getByText(/Trazer exames anteriores\./i)).toBeTruthy();
+    expect(screen.getByAltText(/Brasão do Município/i)).toBeTruthy();
   });
 });

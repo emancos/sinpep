@@ -99,8 +99,7 @@ export const OCI_A4_COMMON_CSS = `
   .apac-frame { border: 1.5px solid #000; padding: 4px; }
   .apac-header { display: grid; grid-template-columns: 60mm 1fr 14mm; align-items: center; border: 1px solid #000; padding: 4px 6px; margin-bottom: 4px; }
   .apac-sus-box { display: flex; align-items: center; gap: 6px; }
-  .sus-cross { width: 26px; height: 26px; border: 1.5px solid #000; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 15px; }
-  .sus-text { font-size: 13px; font-weight: 900; }
+  .sus-logo-img { height: 28px; width: auto; object-fit: contain; display: block; flex-shrink: 0; }
   .ms-text { font-size: 7px; line-height: 1.15; border-left: 1px solid #000; padding-left: 5px; font-weight: 700; }
   .apac-title { text-align: center; font-size: 11px; font-weight: 900; font-style: italic; line-height: 1.15; }
   .apac-fls { text-align: right; font-size: 8px; font-weight: 700; font-style: italic; align-self: flex-start; }

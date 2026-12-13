@@ -9,6 +9,7 @@ import {
   formatDateShortBR,
   printOciHtmlDocument,
 } from './OciPrintUtils';
+import { OciZoomControls, OciA4ZoomViewport } from './OciZoomControls';
 
 interface OciRequestPrintModalProps {
   isOpen: boolean;
@@ -22,6 +23,7 @@ export const OciRequestPrintModal: React.FC<OciRequestPrintModalProps> = ({
   episode,
 }) => {
   const [blankMode, setBlankMode] = useState(false);
+  const [zoom, setZoom] = useState(1);
   const printRef = useRef<HTMLDivElement>(null);
   const { branding } = useMunicipalityBranding();
 
@@ -65,6 +67,7 @@ export const OciRequestPrintModal: React.FC<OciRequestPrintModalProps> = ({
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <OciZoomControls zoom={zoom} onChange={setZoom} />
           <button
             type="button"
             onClick={() => setBlankMode((prev) => !prev)}
@@ -91,8 +94,7 @@ export const OciRequestPrintModal: React.FC<OciRequestPrintModalProps> = ({
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto p-6 flex justify-center bg-slate-200 dark:bg-slate-900/90">
-        <style>{OCI_A4_COMMON_CSS}</style>
+      <OciA4ZoomViewport zoom={zoom} onZoomChange={setZoom} css={OCI_A4_COMMON_CSS}>
         <div
           ref={printRef}
           className="bg-white text-black shadow-2xl p-6"
@@ -299,7 +301,7 @@ export const OciRequestPrintModal: React.FC<OciRequestPrintModalProps> = ({
             NO DIA DO ATENDIMENTO O PACIENTE DEVE LEVAR: esta ficha, a autorização do SISREG/SINPEP, cópias do CPF, RG, Cartão SUS e comprovante de residência.
           </div>
         </div>
-      </div>
+      </OciA4ZoomViewport>
     </div>,
     document.body,
   );

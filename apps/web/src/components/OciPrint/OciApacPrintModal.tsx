@@ -9,6 +9,7 @@ import {
   formatDateShortBR,
   printOciHtmlDocument,
 } from './OciPrintUtils';
+import { OciZoomControls, OciA4ZoomViewport } from './OciZoomControls';
 
 interface OciApacPrintModalProps {
   isOpen: boolean;
@@ -35,7 +36,12 @@ export const OciApacPrintModal: React.FC<OciApacPrintModalProps> = ({
   episode,
 }) => {
   const [blankMode, setBlankMode] = useState(false);
+  const [zoom, setZoom] = useState(1);
   const printRef = useRef<HTMLDivElement>(null);
+  const susLogoUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/logo_sus_preto.png`
+      : '/logo_sus_preto.png';
 
   if (!isOpen || !episode) return null;
 
@@ -81,6 +87,7 @@ export const OciApacPrintModal: React.FC<OciApacPrintModalProps> = ({
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <OciZoomControls zoom={zoom} onChange={setZoom} />
           <button
             type="button"
             onClick={() => setBlankMode((prev) => !prev)}
@@ -107,8 +114,7 @@ export const OciApacPrintModal: React.FC<OciApacPrintModalProps> = ({
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto p-6 flex justify-center bg-slate-200 dark:bg-slate-900/90">
-        <style>{OCI_A4_COMMON_CSS}</style>
+      <OciA4ZoomViewport zoom={zoom} onZoomChange={setZoom} css={OCI_A4_COMMON_CSS}>
         <div
           ref={printRef}
           className="bg-white text-black shadow-2xl p-6"
@@ -117,8 +123,7 @@ export const OciApacPrintModal: React.FC<OciApacPrintModalProps> = ({
           <div className="apac-frame">
             <div className="apac-header">
               <div className="apac-sus-box">
-                <div className="sus-cross">+</div>
-                <div className="sus-text">SUS</div>
+                <img src={susLogoUrl} alt="Logo SUS" className="sus-logo-img" />
                 <div className="ms-text">
                   Sistema Único de Saúde
                   <br />
@@ -406,7 +411,7 @@ export const OciApacPrintModal: React.FC<OciApacPrintModalProps> = ({
             </div>
           </div>
         </div>
-      </div>
+      </OciA4ZoomViewport>
     </div>,
     document.body,
   );
