@@ -18,6 +18,8 @@ import { MedicalDocumentDropdown } from '../../components/MedicalDocumentDropdow
 import { StickyClinicalHeader } from './StickyClinicalHeader';
 import { ClinicalHistoryDrawer } from './ClinicalHistoryDrawer';
 import { resolveExecutingUnit } from '../../utils/executingUnit';
+import { ociService, type OciEpisode } from '../../services/oci';
+import { OciEpisodeDetailModal } from '../Oci/OciEpisodeDetailModal';
 
 export const CreateRecord: React.FC = () => {
   const { id: patientId } = useParams<{ id: string }>();
@@ -177,6 +179,27 @@ export const CreateRecord: React.FC = () => {
   const [examsJustification, setExamsJustification] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [isOci, setIsOci] = useState(false);
+  const [activeOciEpisodes, setActiveOciEpisodes] = useState<OciEpisode[]>([]);
+  const [selectedOciEpisodeId, setSelectedOciEpisodeId] = useState<string>('');
+  const [detailOciEpisodeId, setDetailOciEpisodeId] = useState<string | null>(null);
+
+  const loadActiveOcis = React.useCallback(async () => {
+    if (!patientId) return;
+    try {
+      const list = await ociService.getActiveForPatient(patientId);
+      setActiveOciEpisodes(list);
+      if (list.length > 0 && !selectedOciEpisodeId) {
+        setSelectedOciEpisodeId(list[0].id);
+        setIsOci(true);
+      }
+    } catch {
+      // silencioso caso não haja permissão ou episódios
+    }
+  }, [patientId, selectedOciEpisodeId]);
+
+  React.useEffect(() => {
+    loadActiveOcis();
+  }, [patientId]);
   
   const [anamnesis, setAnamnesis] = useState({
     isHypertensive: false,
@@ -336,7 +359,10 @@ export const CreateRecord: React.FC = () => {
       formData.append('returnRequestedUnit', returnUnit);
       formData.append('returnPriority', returnPriority);
     }
-    formData.append('isOci', isOci.toString());
+    formData.append('isOci', (isOci || Boolean(selectedOciEpisodeId)).toString());
+    if (selectedOciEpisodeId) {
+      formData.append('ociEpisodeId', selectedOciEpisodeId);
+    }
 
     const validMeds = medications.filter(m => m.name.trim() !== '');
     if (validMeds.length > 0) {
@@ -790,11 +816,72 @@ export const CreateRecord: React.FC = () => {
                 )}
               </div>
               
-              <div className="flex items-center gap-3 p-4 bg-orange-50 dark:bg-orange-900/10 border border-orange-200 dark:border-orange-800 rounded-md">
-                <input type="checkbox" id="oci" checked={isOci} onChange={e => setIsOci(e.target.checked)} className="w-5 h-5 rounded-md text-orange-600 border-orange-300 focus:ring-orange-500" />
-                <label htmlFor="oci" className="text-sm font-bold text-orange-800 dark:text-orange-300 cursor-pointer">
-                  Este atendimento se refere a uma Oferta de Cuidados Integrados (OCI)?
-                </label>
+              <div className="p-4 bg-orange-50 dark:bg-orange-900/10 border border-orange-200 dark:border-orange-800 rounded-md space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="checkbox"
+                      id="oci"
+                      checked={isOci}
+                      onChange={e => {
+                        setIsOci(e.target.checked);
+                        if (!e.target.checked) setSelectedOciEpisodeId('');
+                      }}
+                      className="w-5 h-5 rounded-md text-orange-600 border-orange-300 focus:ring-orange-500"
+                    />
+                    <label htmlFor="oci" className="text-sm font-bold text-orange-800 dark:text-orange-300 cursor-pointer">
+                      Este atendimento se refere a uma Oferta de Cuidados Integrados (OCI)?
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate('/oci/new', {
+                        state: {
+                          preselectedPatient: patient || null,
+                          returnTo: location.pathname,
+                        },
+                      })
+                    }
+                    className="px-3 py-1 rounded-lg text-xs font-bold bg-orange-600 hover:bg-orange-700 text-white transition"
+                  >
+                    + Abrir Nova Solicitação OCI
+                  </button>
+                </div>
+
+                {activeOciEpisodes.length > 0 && (
+                  <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-orange-200 dark:border-orange-800/60 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                        Episódio OCI Ativo do Paciente (trava anti-glosa BPA-I ativa ao vincular):
+                      </span>
+                      {selectedOciEpisodeId && (
+                        <button
+                          type="button"
+                          onClick={() => setDetailOciEpisodeId(selectedOciEpisodeId)}
+                          className="text-xs font-bold text-blue-600 hover:underline"
+                        >
+                          Gerenciar Checklist / Emitir APAC & Contrarreferência
+                        </button>
+                      )}
+                    </div>
+                    <select
+                      value={selectedOciEpisodeId}
+                      onChange={(e) => {
+                        setSelectedOciEpisodeId(e.target.value);
+                        setIsOci(Boolean(e.target.value));
+                      }}
+                      className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                    >
+                      <option value="">Não vincular a um episódio OCI</option>
+                      {activeOciEpisodes.map((ep) => (
+                        <option key={ep.id} value={ep.id}>
+                          {ep.protocolNumber} • {ep.definition?.formattedCode} — {ep.definition?.name} ({ep.executionScope === 'MUNICIPAL' ? 'MUNICIPAL' : 'REGIONAL'} • {ep.sla.daysRemaining}d SLA)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -1481,6 +1568,12 @@ export const CreateRecord: React.FC = () => {
           }}
         />
       )}
+
+      <OciEpisodeDetailModal
+        episodeId={detailOciEpisodeId}
+        onClose={() => setDetailOciEpisodeId(null)}
+        onUpdated={loadActiveOcis}
+      />
     </div>
   );
 };

@@ -24,6 +24,7 @@ import {
   BarChart3,
   FileSpreadsheet,
   Search,
+  Activity,
 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { Breadcrumb } from './Breadcrumb';
@@ -151,6 +152,7 @@ export const Layout = () => {
     ...(permissions.includes('patients:read') || isAdmin ? [
       { name: 'Pacientes', path: '/patients', icon: Users },
     ] : []),
+    { name: 'Gestão de OCIs', path: '/oci', icon: Activity },
 
     ...(permissions.includes('procedures:read') && isDoctor ? [
       { name: 'Procedimentos', path: '/procedures', icon: Stethoscope },

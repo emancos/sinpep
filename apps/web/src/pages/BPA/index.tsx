@@ -379,6 +379,21 @@ export default function BpaPage() {
         </div>
       </div>
 
+      {/* Aviso Anti-Glosa OCI (Res. CIB-PB 266/2024) */}
+      {((bpaData?.summary as any)?.excludedOciRecords || 0) > 0 && (
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-2xl p-4 flex items-start gap-3 text-xs text-amber-900 dark:text-amber-200">
+          <ShieldCheck className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-bold">
+              Trava Anti-Glosa OCI Ativa (Resolução CIB-PB nº 266/2024)
+            </p>
+            <p className="mt-0.5">
+              <strong>{(bpaData?.summary as any)?.excludedOciRecords}</strong> atendimento(s) vinculado(s) a episódios de OCI (APAC Grupo 09) nesta competência foram automaticamente excluídos deste lote BPA-I para evitar glosa por duplicidade.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Cards de Métricas e Diagnóstico de Conformidade */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">

@@ -48,6 +48,8 @@ import { RequestDetailsPage } from './pages/Regulation/RequestDetailsPage';
 import { SchedulesPage } from './pages/Schedules';
 import { CreateOrEditSchedule } from './pages/Schedules/CreateOrEditSchedule';
 import BpaPage from './pages/BPA';
+import { OciListPage } from './pages/Oci/OciListPage';
+import { CreateOciEpisodePage } from './pages/Oci/CreateOciEpisodePage';
 import { AboutSystem } from './pages/Public/AboutSystem';
 import { TermsOfUse } from './pages/Public/TermsOfUse';
 import { PrivacyPolicy } from './pages/Public/PrivacyPolicy';
@@ -92,6 +94,8 @@ function App() {
 
                   <Route path="/reception" element={<Reception />} />
                   <Route path="/reception/queue" element={<WaitingList />} />
+                  <Route path="/oci" element={<OciListPage />} />
+                  <Route path="/oci/new" element={<CreateOciEpisodePage />} />
 
                   <Route element={<ProtectedRoute requiredPermission="regulation-solicitor:read" />}>
                     <Route path="/regulation/solicitor" element={<SolicitorInbox />} />
