@@ -1,10 +1,11 @@
-import { Injectable, Inject, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, Inject, NotFoundException, BadRequestException, Optional } from '@nestjs/common';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '../database';
 import { eq, desc, inArray, and } from 'drizzle-orm';
 import * as crypto from 'crypto';
 import { StorageService } from '../storage/storage.service';
 import { EventsGateway } from '../events/events.gateway';
+import { OciService } from '../oci/oci.service';
 
 @Injectable()
 export class MedicalRecordsService {
@@ -13,6 +14,7 @@ export class MedicalRecordsService {
     private readonly db: NodePgDatabase<typeof schema>,
     private readonly storageService: StorageService,
     private readonly eventsGateway: EventsGateway,
+    @Optional() private readonly ociService?: OciService,
   ) {}
 
   async countAll() {
@@ -184,6 +186,12 @@ export class MedicalRecordsService {
       }
     }
 
+    const ociEpisodeId =
+      data.ociEpisodeId && String(data.ociEpisodeId).trim() !== ''
+        ? String(data.ociEpisodeId).trim()
+        : null;
+    const nowRecordIso = new Date().toISOString();
+
     await this.db.insert(schema.medicalRecords).values({
       id: recordId,
       patientId,
@@ -195,16 +203,30 @@ export class MedicalRecordsService {
       returnRequestedValue: data.returnRequestedValue ? Number(data.returnRequestedValue) : null,
       returnRequestedUnit: data.returnRequestedUnit || null,
       returnPriority,
-      isOci: String(data.isOci) === 'true',
+      isOci: String(data.isOci) === 'true' || Boolean(ociEpisodeId),
+      ociEpisodeId,
       medicationsJustification: data.medicationsJustification || null,
       examsJustification: data.examsJustification || null,
       executingUnitName: data.executingUnitName || null,
       executingUnitCnes: data.executingUnitCnes || null,
       medications,
       requestedExams,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: nowRecordIso,
+      updatedAt: nowRecordIso,
     });
+
+    if (ociEpisodeId && this.ociService) {
+      try {
+        await this.ociService.linkMedicalRecordToEpisode(
+          ociEpisodeId,
+          recordId,
+          nowRecordIso,
+          data.observation,
+        );
+      } catch (ociErr) {
+        console.error('Erro ao vincular prontuário ao episódio OCI:', ociErr);
+      }
+    }
 
     // Atualiza o status do atendimento do paciente na fila para 'ATENDIDO'
     try {

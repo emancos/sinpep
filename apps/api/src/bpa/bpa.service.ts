@@ -46,7 +46,17 @@ export class BpaService {
     unitId?: string,
     doctorId?: string,
     patientIdType: 'CPF' | 'CNS' = 'CPF',
-  ): Promise<{ records: BpaRecordDto[]; total: number; summary: { withCpf: number; withCns: number; withoutCid: number; withoutProc: number } }> {
+  ): Promise<{
+    records: BpaRecordDto[];
+    total: number;
+    summary: {
+      withCpf: number;
+      withCns: number;
+      withoutCid: number;
+      withoutProc: number;
+      excludedOciRecords: number;
+    };
+  }> {
     const { effectiveUnitId } = this.resolveUserScope(user, unitId);
 
     // Valida e extrai intervalo da competência (ex: 2026-11 -> 2026-11-01 a 2026-11-30)
@@ -72,6 +82,8 @@ export class BpaService {
         mr.id AS record_id,
         mr.record_date AS record_date,
         mr.cid10 AS cid10,
+        mr.is_oci AS is_oci,
+        mr.oci_episode_id AS oci_episode_id,
         mr.executing_unit_name AS executing_unit_name,
         mr.executing_unit_cnes AS executing_unit_cnes,
         p.id AS patient_id,
@@ -132,6 +144,7 @@ export class BpaService {
     let withCns = 0;
     let withoutCid = 0;
     let withoutProc = 0;
+    let excludedOciRecords = 0;
 
     const bpaRecords: BpaRecordDto[] = [];
     const seenRecords = new Set<string>();
@@ -140,6 +153,13 @@ export class BpaService {
       // Evita duplicatas de join se houver múltiplos slots no mesmo dia
       if (seenRecords.has(r.record_id)) continue;
       seenRecords.add(r.record_id);
+
+      // Trava Anti-Glosa (Res. CIB-PB 266/2024): atendimentos vinculados a uma APAC de OCI
+      // não podem ser duplicados no arquivo BPA-I.
+      if (r.oci_episode_id) {
+        excludedOciRecords++;
+        continue;
+      }
 
       // 1. Data do atendimento (AAAAMMDD)
       const recordDateObj = new Date(r.record_date);
@@ -264,6 +284,7 @@ export class BpaService {
         withCns,
         withoutCid,
         withoutProc,
+        excludedOciRecords,
       },
     };
   }

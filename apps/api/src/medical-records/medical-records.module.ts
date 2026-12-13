@@ -5,9 +5,10 @@ import { MedicalRecordsGlobalController } from './medical-records-global.control
 import { DatabaseModule } from '../database/database.module';
 import { StorageModule } from '../storage/storage.module';
 import { EventsModule } from '../events/events.module';
+import { OciModule } from '../oci/oci.module';
 
 @Module({
-  imports: [DatabaseModule, StorageModule, EventsModule],
+  imports: [DatabaseModule, StorageModule, EventsModule, OciModule],
   controllers: [MedicalRecordsController, MedicalRecordsGlobalController],
   providers: [MedicalRecordsService],
 })
