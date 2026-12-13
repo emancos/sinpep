@@ -205,6 +205,7 @@ export const healthCenters = pgTable("health_centers", {
 	createdAt: timestamp("created_at", { precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	updatedAt: timestamp("updated_at", { precision: 3, mode: 'string' }).notNull(),
 	nurseName: text("nurse_name"),
+	isPmaeEnabled: boolean("is_pmae_enabled").default(false).notNull(),
 	isActive: boolean("is_active").default(true).notNull(),
 }, (table) => [
 	uniqueIndex("health_centers_cnes_key").using("btree", table.cnes.asc().nullsLast().op("text_ops")),
@@ -710,6 +711,7 @@ export const medicalRecords = pgTable("medical_records", {
   returnPriority: text("return_priority"),
   
   isOci: boolean("is_oci").default(false).notNull(),
+  ociEpisodeId: uuid("oci_episode_id"),
   
   medications: jsonb().default([]),
   medicationsJustification: text("medications_justification"),
@@ -733,7 +735,12 @@ export const medicalRecords = pgTable("medical_records", {
     columns: [table.doctorId],
     foreignColumns: [users.id],
     name: "medical_records_doctor_id_fkey"
-  }).onUpdate("cascade").onDelete("restrict")
+  }).onUpdate("cascade").onDelete("restrict"),
+  foreignKey({
+    columns: [table.ociEpisodeId],
+    foreignColumns: [ociEpisodes.id],
+    name: "medical_records_oci_episode_id_fkey"
+  }).onUpdate("cascade").onDelete("set null")
 ]);
 
 export const medicalRecordAttachments = pgTable("medical_record_attachments", {
@@ -1694,6 +1701,241 @@ export const patientEditHistory = pgTable("patient_edit_history", {
     name: "patient_edit_history_edited_by_user_id_fkey",
   }).onUpdate("cascade").onDelete("set null"),
 ]);
+
+// ==========================================
+// OFERTAS DE CUIDADOS INTEGRADOS (OCI - PMAE / ATE)
+// ==========================================
+
+export const ociDefinitions = pgTable("oci_definitions", {
+  id: uuid("id").primaryKey().notNull(),
+  sigtapCode: text("sigtap_code").notNull(), // 10 dígitos sem máscara: '0902010026'
+  formattedCode: text("formatted_code").notNull(), // '09.02.01.002-6'
+  name: text("name").notNull(),
+  specialtyArea: text("specialty_area").notNull(), // CARDIOLOGIA | ORTOPEDIA | ONCOLOGIA | OFTALMOLOGIA | OTORRINOLARINGOLOGIA | GINECOLOGIA
+  defaultExecutionScope: text("default_execution_scope").default("REGIONAL_EXTERNA").notNull(), // MUNICIPAL | REGIONAL_EXTERNA
+  slaDays: integer("sla_days").default(60).notNull(), // 30 Oncologia | 60 demais
+  apacValidityCompetencies: integer("apac_validity_competencies").default(2).notNull(),
+  minAge: integer("min_age").default(0).notNull(),
+  maxAge: integer("max_age").default(130).notNull(),
+  genderAllowed: text("gender_allowed").default("AMBOS").notNull(), // AMBOS | F | M
+  allowedRequestingCbos: text("allowed_requesting_cbos").array().default(sql`ARRAY[]::text[]`),
+  parentOciCodes: text("parent_oci_codes").array().default(sql`ARRAY[]::text[]`),
+  sigtapValue: numeric("sigtap_value", { precision: 10, scale: 2 }).default("0.00"),
+  clinicalCriteria: jsonb("clinical_criteria").$type<string[]>().default([]),
+  attentionNotes: jsonb("attention_notes").$type<string[]>().default([]),
+  attachNotes: text("attach_notes"),
+  isActive: boolean("is_active").default(true).notNull(),
+  createdAt: timestamp("created_at", { precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+  updatedAt: timestamp("updated_at", { precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+  uniqueIndex("oci_definitions_sigtap_code_key").on(table.sigtapCode),
+  index("oci_definitions_specialty_idx").on(table.specialtyArea),
+  index("oci_definitions_scope_idx").on(table.defaultExecutionScope),
+]);
+
+export const ociDefinitionProcedures = pgTable("oci_definition_procedures", {
+  id: uuid("id").primaryKey().notNull(),
+  ociDefinitionId: uuid("oci_definition_id").notNull(),
+  sigtapCode: text("sigtap_code").notNull(),
+  name: text("name").notNull(),
+  category: text("category").default("EXAME").notNull(), // CONSULTA | EXAME | RETORNO | TELECONSULTA
+  isMandatory: boolean("is_mandatory").default(true).notNull(),
+  maxQuantity: integer("max_quantity").default(1).notNull(),
+  sortOrder: integer("sort_order").default(0).notNull(),
+  createdAt: timestamp("created_at", { precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+  index("oci_def_procs_definition_idx").on(table.ociDefinitionId),
+  foreignKey({
+    columns: [table.ociDefinitionId],
+    foreignColumns: [ociDefinitions.id],
+    name: "oci_def_procs_definition_id_fkey",
+  }).onUpdate("cascade").onDelete("cascade"),
+]);
+
+export const ociEpisodes = pgTable("oci_episodes", {
+  id: uuid("id").primaryKey().notNull(),
+  protocolNumber: text("protocol_number").notNull(),
+  patientId: uuid("patient_id").notNull(),
+  ociDefinitionId: uuid("oci_definition_id").notNull(),
+  parentEpisodeId: uuid("parent_episode_id"),
+  regulationRequestId: uuid("regulation_request_id"),
+
+  executionScope: text("execution_scope").default("MUNICIPAL").notNull(), // MUNICIPAL | REGIONAL_EXTERNA
+  requestingHealthCenterId: uuid("requesting_health_center_id").notNull(),
+  executingHealthCenterId: uuid("executing_health_center_id"),
+  externalExecutingUnitName: text("external_executing_unit_name"),
+  externalExecutingUnitCnes: text("external_executing_unit_cnes"),
+  sisregKey: text("sisreg_key"),
+
+  status: text("status").default("SOLICITADA").notNull(),
+  // SOLICITADA | DEVOLVIDA | NEGADA | AUTORIZADA | EM_EXECUCAO | AGUARDANDO_EXAMES | AGUARDANDO_RETORNO | CONCLUIDA | PRONTA_FATURAMENTO | FATURADA | CANCELADA
+
+  cid10Primary: text("cid10_primary").notNull(),
+  cid10Secondary: text("cid10_secondary"),
+  cid10Associated: text("cid10_associated"),
+  clinicalHypothesis: text("clinical_hypothesis").notNull(),
+  clinicalJustification: text("clinical_justification").notNull(),
+  conservativeTreatmentNotes: text("conservative_treatment_notes"),
+
+  requestedByUserId: uuid("requested_by_user_id").notNull(),
+  authorizedByUserId: uuid("authorized_by_user_id"),
+  authorizedAt: timestamp("authorized_at", { precision: 3, mode: 'string' }),
+  apacNumber: text("apac_number"),
+  apacStartCompetency: text("apac_start_competency"), // AAAA-MM
+  apacEndCompetency: text("apac_end_competency"), // AAAA-MM
+  slaDeadlineDate: text("sla_deadline_date").notNull(), // YYYY-MM-DD
+
+  firstConsultationDate: text("first_consultation_date"),
+  returnConsultationDate: text("return_consultation_date"),
+  outcomeType: text("outcome_type"), // ALTA_APS | PROGRESSAO_OCI | CIRURGICO | PARAIBA_CONTRA_CANCER | AMBULATORIO_ESPECIALIZADO | OUTRO
+  outcomeDetails: text("outcome_details"),
+  counterReferralOrientations: text("counter_referral_orientations"),
+  concludedByUserId: uuid("concluded_by_user_id"),
+  concludedAt: timestamp("concluded_at", { precision: 3, mode: 'string' }),
+
+  createdAt: timestamp("created_at", { precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+  updatedAt: timestamp("updated_at", { precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+  uniqueIndex("oci_episodes_protocol_number_key").on(table.protocolNumber),
+  index("oci_episodes_patient_idx").on(table.patientId),
+  index("oci_episodes_status_idx").on(table.status),
+  index("oci_episodes_scope_idx").on(table.executionScope),
+  index("oci_episodes_sla_idx").on(table.slaDeadlineDate),
+  foreignKey({
+    columns: [table.patientId],
+    foreignColumns: [patients.id],
+    name: "oci_episodes_patient_id_fkey",
+  }).onUpdate("cascade").onDelete("cascade"),
+  foreignKey({
+    columns: [table.ociDefinitionId],
+    foreignColumns: [ociDefinitions.id],
+    name: "oci_episodes_definition_id_fkey",
+  }).onUpdate("cascade").onDelete("restrict"),
+  foreignKey({
+    columns: [table.regulationRequestId],
+    foreignColumns: [regulationRequests.id],
+    name: "oci_episodes_regulation_request_id_fkey",
+  }).onUpdate("cascade").onDelete("set null"),
+  foreignKey({
+    columns: [table.requestingHealthCenterId],
+    foreignColumns: [healthCenters.id],
+    name: "oci_episodes_req_hc_id_fkey",
+  }).onUpdate("cascade").onDelete("restrict"),
+  foreignKey({
+    columns: [table.executingHealthCenterId],
+    foreignColumns: [healthCenters.id],
+    name: "oci_episodes_exec_hc_id_fkey",
+  }).onUpdate("cascade").onDelete("set null"),
+  foreignKey({
+    columns: [table.requestedByUserId],
+    foreignColumns: [users.id],
+    name: "oci_episodes_req_user_id_fkey",
+  }).onUpdate("cascade").onDelete("restrict"),
+  foreignKey({
+    columns: [table.authorizedByUserId],
+    foreignColumns: [users.id],
+    name: "oci_episodes_auth_user_id_fkey",
+  }).onUpdate("cascade").onDelete("set null"),
+  foreignKey({
+    columns: [table.concludedByUserId],
+    foreignColumns: [users.id],
+    name: "oci_episodes_concluded_user_id_fkey",
+  }).onUpdate("cascade").onDelete("set null"),
+]);
+
+export const ociEpisodeItems = pgTable("oci_episode_items", {
+  id: uuid("id").primaryKey().notNull(),
+  episodeId: uuid("episode_id").notNull(),
+  definitionProcedureId: uuid("definition_procedure_id"),
+  sigtapCode: text("sigtap_code").notNull(),
+  procedureName: text("procedure_name").notNull(),
+  category: text("category").default("EXAME").notNull(),
+  isMandatory: boolean("is_mandatory").default(true).notNull(),
+  quantity: integer("quantity").default(1).notNull(),
+  status: text("status").default("PENDENTE").notNull(), // PENDENTE | AGENDADO | REALIZADO | NAO_APLICAVEL | FALTA
+  medicalRecordId: uuid("medical_record_id"),
+  performedAt: text("performed_at"), // YYYY-MM-DD
+  resultSummary: text("result_summary"),
+  excludeFromBpa: boolean("exclude_from_bpa").default(true).notNull(),
+  createdAt: timestamp("created_at", { precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+  updatedAt: timestamp("updated_at", { precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+  index("oci_episode_items_episode_idx").on(table.episodeId),
+  foreignKey({
+    columns: [table.episodeId],
+    foreignColumns: [ociEpisodes.id],
+    name: "oci_episode_items_episode_id_fkey",
+  }).onUpdate("cascade").onDelete("cascade"),
+  foreignKey({
+    columns: [table.definitionProcedureId],
+    foreignColumns: [ociDefinitionProcedures.id],
+    name: "oci_episode_items_def_proc_id_fkey",
+  }).onUpdate("cascade").onDelete("set null"),
+  foreignKey({
+    columns: [table.medicalRecordId],
+    foreignColumns: [medicalRecords.id],
+    name: "oci_episode_items_med_record_id_fkey",
+  }).onUpdate("cascade").onDelete("set null"),
+]);
+
+export const ociDefinitionsRelations = relations(ociDefinitions, ({ many }) => ({
+  procedures: many(ociDefinitionProcedures),
+  episodes: many(ociEpisodes),
+}));
+
+export const ociDefinitionProceduresRelations = relations(ociDefinitionProcedures, ({ one }) => ({
+  definition: one(ociDefinitions, {
+    fields: [ociDefinitionProcedures.ociDefinitionId],
+    references: [ociDefinitions.id],
+  }),
+}));
+
+export const ociEpisodesRelations = relations(ociEpisodes, ({ one, many }) => ({
+  patient: one(patients, {
+    fields: [ociEpisodes.patientId],
+    references: [patients.id],
+  }),
+  definition: one(ociDefinitions, {
+    fields: [ociEpisodes.ociDefinitionId],
+    references: [ociDefinitions.id],
+  }),
+  requestingHealthCenter: one(healthCenters, {
+    fields: [ociEpisodes.requestingHealthCenterId],
+    references: [healthCenters.id],
+  }),
+  executingHealthCenter: one(healthCenters, {
+    fields: [ociEpisodes.executingHealthCenterId],
+    references: [healthCenters.id],
+  }),
+  requestedByUser: one(users, {
+    fields: [ociEpisodes.requestedByUserId],
+    references: [users.id],
+  }),
+  authorizedByUser: one(users, {
+    fields: [ociEpisodes.authorizedByUserId],
+    references: [users.id],
+  }),
+  concludedByUser: one(users, {
+    fields: [ociEpisodes.concludedByUserId],
+    references: [users.id],
+  }),
+  items: many(ociEpisodeItems),
+}));
+
+export const ociEpisodeItemsRelations = relations(ociEpisodeItems, ({ one }) => ({
+  episode: one(ociEpisodes, {
+    fields: [ociEpisodeItems.episodeId],
+    references: [ociEpisodes.id],
+  }),
+  definitionProcedure: one(ociDefinitionProcedures, {
+    fields: [ociEpisodeItems.definitionProcedureId],
+    references: [ociDefinitionProcedures.id],
+  }),
+  medicalRecord: one(medicalRecords, {
+    fields: [ociEpisodeItems.medicalRecordId],
+    references: [medicalRecords.id],
+  }),
+}));
 
 
 
