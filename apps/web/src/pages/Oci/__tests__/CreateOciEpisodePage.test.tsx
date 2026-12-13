@@ -106,6 +106,7 @@ describe('CreateOciEpisodePage (Step 1 Form -> Step 2 Review -> Back to Edit)', 
       >
         <Routes>
           <Route path="/oci/new" element={<CreateOciEpisodePage />} />
+          <Route path="/oci/:id" element={<div>Detalhes da OCI Criada</div>} />
           <Route path="/oci" element={<div>Lista de OCIs</div>} />
         </Routes>
       </MemoryRouter>,
@@ -185,7 +186,7 @@ describe('CreateOciEpisodePage (Step 1 Form -> Step 2 Review -> Back to Edit)', 
           clinicalHypothesis: 'HAS refratária com dispneia aos esforços',
         }),
       );
-      expect(screen.getByText(/Lista de OCIs/i)).toBeTruthy();
+      expect(screen.getByText(/Detalhes da OCI Criada/i)).toBeTruthy();
     });
   });
 });

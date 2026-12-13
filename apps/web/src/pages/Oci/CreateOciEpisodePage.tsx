@@ -148,10 +148,7 @@ export const CreateOciEpisodePage: React.FC = () => {
       if (state.returnTo) {
         navigate(state.returnTo, { replace: true });
       } else {
-        navigate('/oci', {
-          replace: true,
-          state: { createdEpisodeId: created.id },
-        });
+        navigate(`/oci/${created.id}`, { replace: true });
       }
     } catch (err: any) {
       const msg = err?.response?.data?.message || 'Erro ao abrir episódio OCI.';

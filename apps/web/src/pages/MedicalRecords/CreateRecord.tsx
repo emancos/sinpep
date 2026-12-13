@@ -19,7 +19,6 @@ import { StickyClinicalHeader } from './StickyClinicalHeader';
 import { ClinicalHistoryDrawer } from './ClinicalHistoryDrawer';
 import { resolveExecutingUnit } from '../../utils/executingUnit';
 import { ociService, type OciEpisode } from '../../services/oci';
-import { OciEpisodeDetailModal } from '../Oci/OciEpisodeDetailModal';
 
 export const CreateRecord: React.FC = () => {
   const { id: patientId } = useParams<{ id: string }>();
@@ -181,7 +180,6 @@ export const CreateRecord: React.FC = () => {
   const [isOci, setIsOci] = useState(false);
   const [activeOciEpisodes, setActiveOciEpisodes] = useState<OciEpisode[]>([]);
   const [selectedOciEpisodeId, setSelectedOciEpisodeId] = useState<string>('');
-  const [detailOciEpisodeId, setDetailOciEpisodeId] = useState<string | null>(null);
 
   const loadActiveOcis = React.useCallback(async () => {
     if (!patientId) return;
@@ -858,10 +856,10 @@ export const CreateRecord: React.FC = () => {
                       {selectedOciEpisodeId && (
                         <button
                           type="button"
-                          onClick={() => setDetailOciEpisodeId(selectedOciEpisodeId)}
+                          onClick={() => window.open(`/oci/${selectedOciEpisodeId}`, '_blank', 'noopener,noreferrer')}
                           className="text-xs font-bold text-blue-600 hover:underline"
                         >
-                          Gerenciar Checklist / Emitir APAC & Contrarreferência
+                          Gerenciar Checklist / Emitir APAC & Contrarreferência ↗
                         </button>
                       )}
                     </div>
@@ -1568,12 +1566,6 @@ export const CreateRecord: React.FC = () => {
           }}
         />
       )}
-
-      <OciEpisodeDetailModal
-        episodeId={detailOciEpisodeId}
-        onClose={() => setDetailOciEpisodeId(null)}
-        onUpdated={loadActiveOcis}
-      />
     </div>
   );
 };

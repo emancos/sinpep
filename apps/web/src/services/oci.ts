@@ -53,10 +53,37 @@ export interface OciEpisodeItem {
   isMandatory: boolean;
   quantity: number;
   status: 'PENDENTE' | 'AGENDADO' | 'REALIZADO' | 'NAO_APLICAVEL' | 'FALTA';
+  scheduleSlotId?: string | null;
+  scheduledDate?: string | null;
+  scheduledTime?: string | null;
+  executingUnitName?: string | null;
+  preparationNotes?: string | null;
+  absenceCount?: number;
+  lastAbsenceReason?: string | null;
   medicalRecordId: string | null;
   performedAt: string | null;
   resultSummary: string | null;
   excludeFromBpa: boolean;
+}
+
+export interface OciAvailableSlot {
+  id: string;
+  scheduleId: string;
+  date: string;
+  time: string;
+  slotType: string;
+  executingHealthCenterId: string;
+  executingUnitName: string;
+  doctorName: string;
+  procedureName: string;
+  procedureCode: string | null;
+}
+
+export interface OciKanbanColumn {
+  key: string;
+  title: string;
+  count: number;
+  items: OciEpisode[];
 }
 
 export interface OciEpisode {
@@ -92,6 +119,9 @@ export interface OciEpisode {
   outcomeDetails: string | null;
   counterReferralOrientations: string | null;
   concludedAt: string | null;
+  billedAt?: string | null;
+  billingCompetency?: string | null;
+  billingNotes?: string | null;
   createdAt: string;
   definition: OciDefinition | null;
   siblingDefinitions?: OciDefinition[];
@@ -258,6 +288,78 @@ export const ociService = {
     },
   ): Promise<OciEpisode & { nextEpisode?: OciEpisode | null }> {
     const { data } = await api.patch(`/oci/episodes/${id}/conclude`, payload);
+    return data;
+  },
+
+  async getKanbanBoard(params?: {
+    executionScope?: string;
+    specialtyArea?: string;
+    slaSemaphore?: 'VERDE' | 'AMARELO' | 'VERMELHO';
+    search?: string;
+  }): Promise<{
+    columns: OciKanbanColumn[];
+    summary: {
+      total: number;
+      municipal: number;
+      regional: number;
+      active: number;
+      slaCritical: number;
+      readyForApac: number;
+    };
+  }> {
+    const { data } = await api.get('/oci/kanban', { params });
+    return data;
+  },
+
+  async listAvailableSlots(params?: {
+    dateFrom?: string;
+    dateTo?: string;
+    executingHealthCenterId?: string;
+    search?: string;
+    specialtyArea?: string;
+    procedureCode?: string;
+    procedureName?: string;
+    category?: string;
+    showAll?: boolean;
+  }): Promise<OciAvailableSlot[]> {
+    const { data } = await api.get('/oci/available-slots', { params });
+    return data;
+  },
+
+  async scheduleEpisodeItem(
+    episodeId: string,
+    itemId: string,
+    payload: {
+      scheduleSlotId?: string;
+      scheduledDate?: string;
+      scheduledTime?: string;
+      executingUnitName?: string;
+      preparationNotes?: string;
+    },
+  ): Promise<OciEpisode> {
+    const { data } = await api.patch(`/oci/episodes/${episodeId}/items/${itemId}/schedule`, payload);
+    return data;
+  },
+
+  async recordItemAbsence(
+    episodeId: string,
+    itemId: string,
+    payload: { reason?: string },
+  ): Promise<OciEpisode> {
+    const { data } = await api.patch(`/oci/episodes/${episodeId}/items/${itemId}/absence`, payload);
+    return data;
+  },
+
+  async transitionEpisodeStatus(id: string, status: string): Promise<OciEpisode> {
+    const { data } = await api.patch(`/oci/episodes/${id}/transition`, { status });
+    return data;
+  },
+
+  async billEpisodeApac(
+    id: string,
+    payload: { billingCompetency?: string; billingNotes?: string },
+  ): Promise<OciEpisode> {
+    const { data } = await api.patch(`/oci/episodes/${id}/bill`, payload);
     return data;
   },
 };
