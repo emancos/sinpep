@@ -86,6 +86,72 @@ export interface OciKanbanColumn {
   items: OciEpisode[];
 }
 
+export interface OciParTargetRow {
+  ociDefinitionId: string;
+  sigtapCode: string;
+  formattedCode: string;
+  name: string;
+  specialtyArea: string;
+  defaultExecutionScope: OciExecutionScope;
+  sigtapValue: string;
+  targetId: string | null;
+  competency: string;
+  plannedQuantity: number;
+  offeredSlots: number;
+  plannedBudget: string;
+  notes: string | null;
+}
+
+export interface OciIndicatorMetric {
+  code: string;
+  title: string;
+  value: number;
+  targetText: string;
+  isWithinTarget: boolean;
+  numerator: number;
+  denominator: number;
+  periodicity: string;
+}
+
+export interface OciIndicatorsResponse {
+  competency: string;
+  indicators: {
+    schedulingRate: OciIndicatorMetric;
+    absenteeismRate: OciIndicatorMetric;
+    overloadRate: OciIndicatorMetric;
+    parAchievementRate: OciIndicatorMetric;
+  };
+  leadTime: {
+    overallAvgDays: number;
+    oncologyAvgDays: number;
+    otherSpecialtiesAvgDays: number;
+    withinSlaRate: number;
+    concludedCount: number;
+  };
+  scopeBreakdown: {
+    municipal: number;
+    regional: number;
+    total: number;
+  };
+  outcomes: Record<string, number>;
+  byOci: Array<{
+    ociDefinitionId: string;
+    formattedCode: string;
+    name: string;
+    specialtyArea: string;
+    executionScope: OciExecutionScope;
+    slaDays: number;
+    requested: number;
+    scheduled: number;
+    absences: number;
+    completed: number;
+    plannedQuantity: number;
+    offeredSlots: number;
+    parAchievementPct: number;
+    avgLeadTimeDays: number;
+  }>;
+}
+
 export interface OciEpisode {
   id: string;
   protocolNumber: string;
@@ -360,6 +426,35 @@ export const ociService = {
     payload: { billingCompetency?: string; billingNotes?: string },
   ): Promise<OciEpisode> {
     const { data } = await api.patch(`/oci/episodes/${id}/bill`, payload);
+    return data;
+  },
+
+  async getPmaeIndicators(params?: {
+    competency?: string;
+    executionScope?: string;
+    specialtyArea?: string;
+  }): Promise<OciIndicatorsResponse> {
+    const { data } = await api.get('/oci/indicators', { params });
+    return data;
+  },
+
+  async listParTargets(competency?: string): Promise<{
+    competency: string;
+    items: OciParTargetRow[];
+  }> {
+    const { data } = await api.get('/oci/par-targets', { params: { competency } });
+    return data;
+  },
+
+  async upsertParTarget(payload: {
+    ociDefinitionId: string;
+    competency: string;
+    plannedQuantity: number;
+    offeredSlots: number;
+    plannedBudget?: string;
+    notes?: string;
+  }): Promise<any> {
+    const { data } = await api.post('/oci/par-targets', payload);
     return data;
   },
 };

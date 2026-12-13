@@ -13,6 +13,7 @@ import {
   Columns3,
   Table2,
   ArrowRight,
+  BarChart3,
 } from 'lucide-react';
 import { ociService, type OciDefinition, type OciEpisode, type OciKanbanColumn } from '../../services/oci';
 import { formatDateShortBR } from '../../components/OciPrint/OciPrintUtils';
@@ -203,6 +204,14 @@ export const OciListPage: React.FC = () => {
               Catálogo ({definitions.length})
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => navigate('/oci/indicators')}
+            className="px-3.5 py-2 rounded-xl text-xs font-bold border border-indigo-200 dark:border-indigo-800 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300 flex items-center gap-1.5 transition"
+          >
+            <BarChart3 className="w-4 h-4" />
+            Indicadores PMAE & PAR
+          </button>
           <button
             type="button"
             onClick={() => navigate('/oci/new')}
