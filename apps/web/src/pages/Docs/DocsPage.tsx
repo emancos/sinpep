@@ -9,21 +9,13 @@ import {
   Loader2,
   Layers,
 } from 'lucide-react';
-import { ociService } from '../../services/oci';
+import { docsService, type FlowDocSummary } from '../../services/docs';
 
-interface FlowDocItem {
-  slug: string;
-  title: string;
-  category: string;
-  summary: string;
-  slideCount: number;
-}
-
-export const OciDocsPage: React.FC = () => {
+export const DocsPage: React.FC = () => {
   const navigate = useNavigate();
   const { slug } = useParams<{ slug?: string }>();
 
-  const [docs, setDocs] = useState<FlowDocItem[]>([]);
+  const [docs, setDocs] = useState<FlowDocSummary[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
 
@@ -35,7 +27,7 @@ export const OciDocsPage: React.FC = () => {
     let active = true;
     setLoadingList(true);
     setListError(null);
-    ociService
+    docsService
       .listFlowDocs()
       .then((items) => {
         if (!active) return;
@@ -70,7 +62,7 @@ export const OciDocsPage: React.FC = () => {
     setDocError(null);
     setHtml(null);
 
-    ociService
+    docsService
       .getFlowDocHtml(slug)
       .then((content) => {
         if (!active) return;
@@ -103,7 +95,6 @@ export const OciDocsPage: React.FC = () => {
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   };
 
-  // Visualizador da apresentação selecionada
   if (slug) {
     return (
       <div className="flex flex-col h-[calc(100vh-5.5rem)] gap-3">
@@ -176,7 +167,6 @@ export const OciDocsPage: React.FC = () => {
     );
   }
 
-  // Catálogo da Central de Documentação de Fluxos
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
