@@ -152,6 +152,87 @@ export interface OciIndicatorsResponse {
   }>;
 }
 
+export type OciAttachmentCategory =
+  | 'LAUDO_EXAME'
+  | 'SOLICITACAO'
+  | 'APAC_ASSINADA'
+  | 'CONTRARREFERENCIA'
+  | 'DOCUMENTO_PACIENTE'
+  | 'OUTRO';
+
+export interface OciAttachment {
+  id: string;
+  episodeId: string;
+  fileName: string;
+  storageKey: string;
+  mimeType: string;
+  fileSize: number;
+  category: OciAttachmentCategory | string;
+  description: string | null;
+  uploadedByUserId: string | null;
+  uploadedByUser?: { id: string; name: string; email: string } | null;
+  createdAt: string;
+}
+
+export interface OciAuthorization {
+  id: string;
+  episodeId: string;
+  episodeItemId: string | null;
+  procedureLabel: string | null;
+  apacNumber: string | null;
+  sisregKey: string | null;
+  executingUnitName: string | null;
+  executingUnitCnes: string | null;
+  startCompetency: string | null;
+  endCompetency: string | null;
+  notes: string | null;
+  isPrimary: boolean;
+  createdByUserId: string | null;
+  createdByUser?: { id: string; name: string; email: string } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OciApacBatch {
+  id: string;
+  unitName: string | null;
+  officeNumber: string | null;
+  sequenceName: string | null;
+  rangeStart: string | null;
+  rangeEnd: string | null;
+  totalCount: number;
+  sourceFilename: string | null;
+  createdAt: string;
+}
+
+export interface OciApacNumberItem {
+  id: string;
+  batchId: string;
+  apacNumber: string;
+  numericSequence: string;
+  status: 'DISPONIVEL' | 'EM_USO' | 'CANCELADA' | string;
+  episodeId: string | null;
+  assignedAt: string | null;
+  episode?: {
+    id: string;
+    protocolNumber: string;
+    status: string;
+    patientName: string | null;
+  } | null;
+}
+
+export interface OciApacNumbersResponse {
+  summary: {
+    total: number;
+    available: number;
+    inUse: number;
+    cancelled: number;
+    batchesCount: number;
+  };
+  batches: OciApacBatch[];
+  items: OciApacNumberItem[];
+}
+
 export interface OciEpisode {
   id: string;
   protocolNumber: string;
@@ -219,6 +300,9 @@ export interface OciEpisode {
   authorizedByUser?: { id: string; name: string; email: string } | null;
   concludedByUser?: { id: string; name: string; email: string } | null;
   items?: OciEpisodeItem[];
+  attachments?: OciAttachment[];
+  authorizations?: OciAuthorization[];
+  isLocked?: boolean;
   mandatoryProgress?: { done: number; total: number };
   sla: {
     daysElapsed: number;
@@ -480,5 +564,115 @@ export const ociService = {
 
   async getPresentationHtml(): Promise<string> {
     return this.getFlowDocHtml('fluxo-oci');
+  },
+
+  async updateEpisode(
+    id: string,
+    payload: {
+      requestingHealthCenterId?: string;
+      executingHealthCenterId?: string;
+      executionScope?: OciExecutionScope;
+      externalExecutingUnitName?: string;
+      externalExecutingUnitCnes?: string;
+      sisregKey?: string;
+      cid10Primary?: string;
+      cid10Secondary?: string;
+      cid10Associated?: string;
+      clinicalHypothesis?: string;
+      clinicalJustification?: string;
+      conservativeTreatmentNotes?: string;
+      apacNumber?: string;
+    },
+  ): Promise<OciEpisode> {
+    const { data } = await api.patch(`/oci/episodes/${id}`, payload);
+    return data;
+  },
+
+  async assignEpisodeApacNumber(id: string, apacNumber?: string): Promise<OciEpisode> {
+    const { data } = await api.patch(`/oci/episodes/${id}/apac-number`, {
+      ...(apacNumber !== undefined ? { apacNumber } : {}),
+    });
+    return data;
+  },
+
+  async addEpisodeAuthorization(
+    id: string,
+    payload: {
+      episodeItemId?: string;
+      procedureLabel?: string;
+      apacNumber?: string;
+      sisregKey?: string;
+      executingUnitName?: string;
+      executingUnitCnes?: string;
+      startCompetency?: string;
+      notes?: string;
+      isPrimary?: boolean;
+    },
+  ): Promise<OciEpisode> {
+    const { data } = await api.post(`/oci/episodes/${id}/authorizations`, payload);
+    return data;
+  },
+
+  async deleteEpisodeAuthorization(id: string, authId: string): Promise<OciEpisode> {
+    const { data } = await api.delete(`/oci/episodes/${id}/authorizations/${authId}`);
+    return data;
+  },
+
+  async uploadEpisodeAttachment(
+    id: string,
+    file: File,
+    category: OciAttachmentCategory = 'OUTRO',
+    description?: string,
+  ): Promise<OciAttachment> {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('category', category);
+    if (description?.trim()) {
+      formData.append('description', description.trim());
+    }
+    const { data } = await api.post(`/oci/episodes/${id}/attachments`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return data;
+  },
+
+  async fetchEpisodeAttachmentBlob(id: string, attachmentId: string): Promise<Blob> {
+    const { data } = await api.get(`/oci/episodes/${id}/attachments/${attachmentId}/file`, {
+      responseType: 'blob',
+    });
+    return data;
+  },
+
+  async deleteEpisodeAttachment(id: string, attachmentId: string): Promise<{ deleted: boolean }> {
+    const { data } = await api.delete(`/oci/episodes/${id}/attachments/${attachmentId}`);
+    return data;
+  },
+
+  async listApacNumbers(params?: {
+    status?: string;
+    search?: string;
+    limit?: number;
+  }): Promise<OciApacNumbersResponse> {
+    const { data } = await api.get('/oci/apac-numbers', { params });
+    return data;
+  },
+
+  async importApacRangeTxt(file: File): Promise<{
+    batchId: string;
+    unitName: string | null;
+    officeNumber: string | null;
+    sequenceName: string | null;
+    rangeStart: string | null;
+    rangeEnd: string | null;
+    totalFound: number;
+    insertedCount: number;
+    skippedCount: number;
+  }> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const { data } = await api.post('/oci/apac-numbers/import', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return data;
   },
 };

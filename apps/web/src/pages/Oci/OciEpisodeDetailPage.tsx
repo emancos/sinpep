@@ -13,13 +13,25 @@ import {
   MapPin,
   UserX,
   BadgeCheck,
+  Pencil,
+  Paperclip,
+  Upload,
+  Trash2,
+  Eye,
+  Download,
+  Plus,
+  Sparkles,
+  X,
 } from 'lucide-react';
 import {
   ociService,
+  type OciAttachment,
+  type OciAttachmentCategory,
   type OciDefinition,
   type OciEpisode,
   type OciEpisodeItem,
 } from '../../services/oci';
+import { useAuthStore } from '../../store/useAuthStore';
 import { OciApacPrintModal } from '../../components/OciPrint/OciApacPrintModal';
 import { OciCounterReferralPrintModal } from '../../components/OciPrint/OciCounterReferralPrintModal';
 import { OciRequestPrintModal } from '../../components/OciPrint/OciRequestPrintModal';
@@ -34,6 +46,17 @@ import {
 export const OciEpisodeDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { activeProfile, permissions } = useAuthStore();
+  const normProfile = String(activeProfile?.name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  const canManageApac = Boolean(
+    permissions?.includes('admin:access') ||
+      normProfile.includes('administrador') ||
+      normProfile.includes('regulador') ||
+      normProfile.includes('coordenador'),
+  );
 
   const [episode, setEpisode] = useState<OciEpisode | null>(null);
   const [allDefs, setAllDefs] = useState<OciDefinition[]>([]);
@@ -41,11 +64,29 @@ export const OciEpisodeDetailPage: React.FC = () => {
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  // Form de autorização NGR
+  // Form de autorização NGR (principal + múltiplas dinâmicas)
   const [apacNumber, setApacNumber] = useState('');
   const [sisregKey, setSisregKey] = useState('');
   const [extUnitName, setExtUnitName] = useState('');
   const [extUnitCnes, setExtUnitCnes] = useState('');
+  const [showAddAuthForm, setShowAddAuthForm] = useState(false);
+  const [newAuthItemId, setNewAuthItemId] = useState('');
+  const [newAuthProcedureLabel, setNewAuthProcedureLabel] = useState('');
+  const [newAuthApac, setNewAuthApac] = useState('');
+  const [newAuthSisreg, setNewAuthSisreg] = useState('');
+  const [newAuthUnitName, setNewAuthUnitName] = useState('');
+  const [newAuthUnitCnes, setNewAuthUnitCnes] = useState('');
+  const [newAuthNotes, setNewAuthNotes] = useState('');
+  const [savingExtraAuth, setSavingExtraAuth] = useState(false);
+
+  // Anexos da OCI
+  const [attachmentCategory, setAttachmentCategory] = useState<OciAttachmentCategory>('LAUDO_EXAME');
+  const [attachmentDesc, setAttachmentDesc] = useState('');
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const [previewAttachment, setPreviewAttachment] = useState<{
+    att: OciAttachment;
+    url: string;
+  } | null>(null);
 
   // Form de conclusão / contrarreferência
   const [outcomeType, setOutcomeType] = useState<
@@ -93,6 +134,134 @@ export const OciEpisodeDetailPage: React.FC = () => {
   useEffect(() => {
     if (id) loadEpisode(id);
   }, [id, loadEpisode]);
+
+  const isLocked = Boolean(
+    episode &&
+      (episode.isLocked ||
+        ['FATURADA', 'CANCELADA', 'EXPIRADA', 'NEGADA'].includes(episode.status)),
+  );
+
+  const handleAssignNextApac = async () => {
+    if (!episode) return;
+    setError('');
+    setSuccessMsg('');
+    try {
+      const updated = await ociService.assignEpisodeApacNumber(episode.id);
+      setEpisode(updated);
+      setApacNumber(updated.apacNumber || '');
+      setSuccessMsg(`Número de APAC ${updated.apacNumber} vinculado automaticamente a esta OCI.`);
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Erro ao atribuir próximo número de APAC.');
+    }
+  };
+
+  const handleAddExtraAuthorization = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!episode) return;
+    if (!newAuthSisreg.trim() && !newAuthApac.trim() && !newAuthUnitName.trim()) {
+      setError('Informe ao menos a Chave SISREG, Nº APAC ou Unidade Executante.');
+      return;
+    }
+    setSavingExtraAuth(true);
+    setError('');
+    setSuccessMsg('');
+    try {
+      const selectedItem = (episode.items || []).find((i) => i.id === newAuthItemId);
+      const updated = await ociService.addEpisodeAuthorization(episode.id, {
+        episodeItemId: newAuthItemId || undefined,
+        procedureLabel: newAuthProcedureLabel.trim() || selectedItem?.procedureName || undefined,
+        apacNumber: canManageApac && newAuthApac.trim() ? newAuthApac.trim() : undefined,
+        sisregKey: newAuthSisreg.trim() || undefined,
+        executingUnitName: newAuthUnitName.trim() || undefined,
+        executingUnitCnes: newAuthUnitCnes.trim() || undefined,
+        notes: newAuthNotes.trim() || undefined,
+      });
+      setEpisode(updated);
+      setApacNumber(updated.apacNumber || '');
+      setShowAddAuthForm(false);
+      setNewAuthItemId('');
+      setNewAuthProcedureLabel('');
+      setNewAuthApac('');
+      setNewAuthSisreg('');
+      setNewAuthUnitName('');
+      setNewAuthUnitCnes('');
+      setNewAuthNotes('');
+      setSuccessMsg('Autorização NGR / SISREG adicionada com validade de 2 competências.');
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Erro ao adicionar autorização NGR.');
+    } finally {
+      setSavingExtraAuth(false);
+    }
+  };
+
+  const handleDeleteExtraAuthorization = async (authId: string) => {
+    if (!episode || !window.confirm('Remover este registro de autorização NGR?')) return;
+    setError('');
+    try {
+      const updated = await ociService.deleteEpisodeAuthorization(episode.id, authId);
+      setEpisode(updated);
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Erro ao remover autorização.');
+    }
+  };
+
+  const handleUploadAttachment = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !episode) return;
+    setUploadingAttachment(true);
+    setError('');
+    setSuccessMsg('');
+    try {
+      await ociService.uploadEpisodeAttachment(
+        episode.id,
+        file,
+        attachmentCategory,
+        attachmentDesc || undefined,
+      );
+      setAttachmentDesc('');
+      const refreshed = await ociService.getEpisodeById(episode.id);
+      setEpisode(refreshed);
+      setSuccessMsg(`Anexo "${file.name}" enviado com sucesso.`);
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Erro ao enviar anexo da OCI.');
+    } finally {
+      setUploadingAttachment(false);
+    }
+  };
+
+  const handleViewAttachment = async (att: OciAttachment, download = false) => {
+    if (!episode) return;
+    setError('');
+    try {
+      const blob = await ociService.fetchEpisodeAttachmentBlob(episode.id, att.id);
+      const url = URL.createObjectURL(blob);
+      if (download) {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = att.fileName;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      } else {
+        if (previewAttachment?.url) URL.revokeObjectURL(previewAttachment.url);
+        setPreviewAttachment({ att, url });
+      }
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Erro ao carregar arquivo anexo.');
+    }
+  };
+
+  const handleDeleteAttachment = async (attId: string) => {
+    if (!episode || !window.confirm('Excluir este anexo da OCI?')) return;
+    setError('');
+    try {
+      await ociService.deleteEpisodeAttachment(episode.id, attId);
+      const refreshed = await ociService.getEpisodeById(episode.id);
+      setEpisode(refreshed);
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Erro ao excluir anexo.');
+    }
+  };
 
   const handleAuthorize = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -232,9 +401,19 @@ export const OciEpisodeDetailPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Barra de Documentos Oficiais A4 */}
+        {/* Barra de Documentos Oficiais A4 e Edição */}
         {episode && (
           <div className="flex flex-wrap items-center gap-2">
+            {!isLocked && (
+              <button
+                type="button"
+                onClick={() => navigate(`/oci/${episode.id}/edit`)}
+                className="px-3 py-2 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 flex items-center gap-1.5 shadow-xs transition"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                Editar OCI
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setPrintModal('ITINERARY')}
@@ -344,6 +523,16 @@ export const OciEpisodeDetailPage: React.FC = () => {
                   ? `${formatCompetencyBR(episode.apacStartCompetency)} a ${formatCompetencyBR(episode.apacEndCompetency)}`
                   : 'Aguardando autorização NGR'}
               </p>
+              {canManageApac && !isLocked && !episode.apacNumber && (
+                <button
+                  type="button"
+                  onClick={handleAssignNextApac}
+                  className="mt-2 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 inline-flex items-center gap-1 transition"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  Atribuir Próximo Nº APAC
+                </button>
+              )}
             </div>
           </div>
 
@@ -450,53 +639,208 @@ export const OciEpisodeDetailPage: React.FC = () => {
 
           {/* Autorização NGR e Conclusão lado a lado em telas grandes */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Autorização NGR / APAC */}
-            <form
-              onSubmit={handleAuthorize}
-              className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3 shadow-sm"
-            >
-              <h2 className="text-xs font-extrabold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-                Autorização NGR (Nº APAC / SISREG & Validade 2 Competências)
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input
-                  type="text"
-                  value={apacNumber}
-                  onChange={(e) => setApacNumber(e.target.value)}
-                  placeholder="Nº da Autorização APAC (ex: 2526200014891)"
-                  className="px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                />
-                <input
-                  type="text"
-                  value={sisregKey}
-                  onChange={(e) => setSisregKey(e.target.value)}
-                  placeholder="Chave / Protocolo SISREG"
-                  className="px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                />
-                <input
-                  type="text"
-                  value={extUnitName}
-                  onChange={(e) => setExtUnitName(e.target.value)}
-                  placeholder="Unidade Executante (Nome Fantasia)"
-                  className="px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                />
-                <input
-                  type="text"
-                  value={extUnitCnes}
-                  onChange={(e) => setExtUnitCnes(e.target.value)}
-                  placeholder="CNES Executante (Hab. 38.01)"
-                  className="px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                />
+            {/* Autorização NGR / APAC (Principal + Múltiplas Dinâmicas para Exames Externos) */}
+            <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-xs font-extrabold uppercase tracking-wide text-slate-700 dark:text-slate-200">
+                  Autorização NGR (Nº APAC / SISREG & Validade 2 Competências)
+                </h2>
+                {!isLocked && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAddAuthForm((prev) => !prev)}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 inline-flex items-center gap-1 transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {showAddAuthForm ? 'Fechar' : 'Adicionar SISREG / Exame Externo'}
+                  </button>
+                )}
               </div>
-              <div className="flex justify-end pt-1">
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white transition"
+
+              <form onSubmit={handleAuthorize} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    type="text"
+                    value={apacNumber}
+                    onChange={(e) => setApacNumber(e.target.value)}
+                    disabled={isLocked || !canManageApac}
+                    placeholder={
+                      canManageApac
+                        ? 'Nº da Autorização APAC (ex: 252670087701-9)'
+                        : 'Nº APAC (restrito a Regulador/Coord./Admin)'
+                    }
+                    className="px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white disabled:opacity-60"
+                  />
+                  <input
+                    type="text"
+                    value={sisregKey}
+                    onChange={(e) => setSisregKey(e.target.value)}
+                    disabled={isLocked}
+                    placeholder="Chave / Protocolo SISREG (Principal)"
+                    className="px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white disabled:opacity-60"
+                  />
+                  <input
+                    type="text"
+                    value={extUnitName}
+                    onChange={(e) => setExtUnitName(e.target.value)}
+                    disabled={isLocked}
+                    placeholder="Unidade Executante (Nome Fantasia)"
+                    className="px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white disabled:opacity-60"
+                  />
+                  <input
+                    type="text"
+                    value={extUnitCnes}
+                    onChange={(e) => setExtUnitCnes(e.target.value)}
+                    disabled={isLocked}
+                    placeholder="CNES Executante (Hab. 38.01)"
+                    className="px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white disabled:opacity-60"
+                  />
+                </div>
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="submit"
+                    disabled={isLocked}
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white transition"
+                  >
+                    Salvar Autorização Principal (2 Competências)
+                  </button>
+                </div>
+              </form>
+
+              {/* Formulário dinâmico para adicionar autorizações SISREG/APAC complementares */}
+              {showAddAuthForm && !isLocked && (
+                <form
+                  onSubmit={handleAddExtraAuthorization}
+                  className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-blue-200 dark:border-blue-900 space-y-2.5"
                 >
-                  Salvar Autorização (2 Competências)
-                </button>
-              </div>
-            </form>
+                  <p className="text-[11px] font-bold uppercase text-blue-700 dark:text-blue-300">
+                    Nova Autorização Complementar (Exame / Procedimento Externo)
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <select
+                      value={newAuthItemId}
+                      onChange={(e) => setNewAuthItemId(e.target.value)}
+                      className="px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                    >
+                      <option value="">Vincular a exame/procedimento (opcional)</option>
+                      {(episode.items || []).map((it) => (
+                        <option key={it.id} value={it.id}>
+                          {it.sigtapCode} — {it.procedureName}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={newAuthProcedureLabel}
+                      onChange={(e) => setNewAuthProcedureLabel(e.target.value)}
+                      placeholder="Descrição / Exame (opcional)"
+                      className="px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                    />
+                    <input
+                      type="text"
+                      value={newAuthSisreg}
+                      onChange={(e) => setNewAuthSisreg(e.target.value)}
+                      placeholder="Chave / Código SISREG *"
+                      className="px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                    />
+                    {canManageApac && (
+                      <input
+                        type="text"
+                        value={newAuthApac}
+                        onChange={(e) => setNewAuthApac(e.target.value)}
+                        placeholder="Nº APAC (opcional)"
+                        className="px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                      />
+                    )}
+                    <input
+                      type="text"
+                      value={newAuthUnitName}
+                      onChange={(e) => setNewAuthUnitName(e.target.value)}
+                      placeholder="Unidade Executante Externa"
+                      className="px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                    />
+                    <input
+                      type="text"
+                      value={newAuthUnitCnes}
+                      onChange={(e) => setNewAuthUnitCnes(e.target.value)}
+                      placeholder="CNES Executante"
+                      className="px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={newAuthNotes}
+                    onChange={(e) => setNewAuthNotes(e.target.value)}
+                    placeholder="Observações (opcional)"
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAddAuthForm(false)}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingExtraAuth}
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white"
+                    >
+                      {savingExtraAuth ? 'Salvando...' : 'Adicionar Autorização'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Lista de Autorizações NGR / SISREG cadastradas */}
+              {episode.authorizations && episode.authorizations.length > 0 && (
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                  <p className="text-[11px] font-bold uppercase text-slate-500">
+                    Autorizações NGR / SISREG Vinculadas ({episode.authorizations.length})
+                  </p>
+                  {episode.authorizations.map((auth) => (
+                    <div
+                      key={auth.id}
+                      className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-start justify-between gap-2 text-xs"
+                    >
+                      <div className="space-y-0.5">
+                        <p className="font-bold text-slate-900 dark:text-white">
+                          {auth.procedureLabel || 'Autorização NGR / Exame Externo'}
+                        </p>
+                        <p className="text-slate-600 dark:text-slate-300">
+                          {auth.sisregKey && <span className="mr-3">SISREG: <strong>{auth.sisregKey}</strong></span>}
+                          {auth.apacNumber && <span className="mr-3">APAC: <strong>{auth.apacNumber}</strong></span>}
+                          {auth.startCompetency && (
+                            <span>
+                              Validade: {formatCompetencyBR(auth.startCompetency)} a{' '}
+                              {formatCompetencyBR(auth.endCompetency)}
+                            </span>
+                          )}
+                        </p>
+                        {(auth.executingUnitName || auth.executingUnitCnes) && (
+                          <p className="text-slate-500 dark:text-slate-400">
+                            Executante: {auth.executingUnitName || '—'}
+                            {auth.executingUnitCnes ? ` (CNES ${auth.executingUnitCnes})` : ''}
+                          </p>
+                        )}
+                        {auth.notes && <p className="text-slate-500 italic">{auth.notes}</p>}
+                      </div>
+                      {!isLocked && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteExtraAuthorization(auth.id)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                          title="Remover autorização"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
             {/* Conclusão & Contrarreferência */}
             <form
@@ -643,7 +987,181 @@ export const OciEpisodeDetailPage: React.FC = () => {
               )}
             </div>
           )}
+
+          {/* Anexos da OCI (Laudos, Solicitações, APAC Assinada, Documentos) */}
+          <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-xs font-extrabold uppercase tracking-wide text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                  <Paperclip className="w-4 h-4 text-blue-600" />
+                  Anexos da OCI ({episode.attachments?.length ?? 0})
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Envie laudos de exames, fichas assinadas, autorizações SISREG ou documentos do paciente (PDF, JPG, PNG ou WebP até 15 MB).
+                </p>
+              </div>
+            </div>
+
+            {!isLocked && (
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5 items-center p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                <select
+                  value={attachmentCategory}
+                  onChange={(e) => setAttachmentCategory(e.target.value as OciAttachmentCategory)}
+                  className="px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                >
+                  <option value="LAUDO_EXAME">Laudo de Exame</option>
+                  <option value="SOLICITACAO">Ficha de Solicitação</option>
+                  <option value="APAC_ASSINADA">APAC / SISREG Assinada</option>
+                  <option value="CONTRARREFERENCIA">Contrarreferência</option>
+                  <option value="DOCUMENTO_PACIENTE">Documento do Paciente</option>
+                  <option value="OUTRO">Outro Anexo</option>
+                </select>
+                <input
+                  type="text"
+                  value={attachmentDesc}
+                  onChange={(e) => setAttachmentDesc(e.target.value)}
+                  placeholder="Descrição / observação do anexo (opcional)"
+                  className="md:col-span-2 px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                />
+                <label className="px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center gap-1.5 cursor-pointer transition">
+                  <Upload className="w-3.5 h-3.5" />
+                  {uploadingAttachment ? 'Enviando...' : 'Anexar Arquivo'}
+                  <input
+                    type="file"
+                    accept="application/pdf,image/jpeg,image/png,image/webp"
+                    onChange={handleUploadAttachment}
+                    disabled={uploadingAttachment}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            )}
+
+            {!episode.attachments || episode.attachments.length === 0 ? (
+              <p className="text-xs text-slate-500 text-center py-4">
+                Nenhum anexo enviado para esta OCI até o momento.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                {episode.attachments.map((att) => (
+                  <div
+                    key={att.id}
+                    className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                  >
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+                          {att.category.replace(/_/g, ' ')}
+                        </span>
+                        <span className="font-bold text-slate-900 dark:text-white truncate">
+                          {att.fileName}
+                        </span>
+                        <span className="text-slate-400">
+                          ({Math.max(1, Math.round(att.fileSize / 1024))} KB)
+                        </span>
+                      </div>
+                      <p className="text-slate-500 dark:text-slate-400">
+                        Enviado em {formatDateShortBR(att.createdAt)}
+                        {att.uploadedByUser?.name ? ` por ${att.uploadedByUser.name}` : ''}
+                        {att.description ? ` — ${att.description}` : ''}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleViewAttachment(att, false)}
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        Visualizar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleViewAttachment(att, true)}
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 inline-flex items-center gap-1"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Baixar
+                      </button>
+                      {!isLocked && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAttachment(att.id)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                          title="Excluir anexo"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </>
+      )}
+
+      {/* Modal de Visualização de Anexo (PDF / Imagem) */}
+      {previewAttachment && (
+        <div
+          className="fixed inset-0 z-50 !mt-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => {
+            URL.revokeObjectURL(previewAttachment.url);
+            setPreviewAttachment(null);
+          }}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-5xl h-[88vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {previewAttachment.att.fileName}
+                </p>
+                {previewAttachment.att.description && (
+                  <p className="text-xs text-slate-500 truncate">{previewAttachment.att.description}</p>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={previewAttachment.url}
+                  download={previewAttachment.att.fileName}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white inline-flex items-center gap-1"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Baixar
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    URL.revokeObjectURL(previewAttachment.url);
+                    setPreviewAttachment(null);
+                  }}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 bg-slate-100 dark:bg-slate-950 flex items-center justify-center overflow-auto p-2">
+              {previewAttachment.att.mimeType.startsWith('image/') ? (
+                <img
+                  src={previewAttachment.url}
+                  alt={previewAttachment.att.fileName}
+                  className="max-w-full max-h-full object-contain rounded-lg shadow-sm"
+                />
+              ) : (
+                <iframe
+                  title={previewAttachment.att.fileName}
+                  src={previewAttachment.url}
+                  className="w-full h-full border-0 rounded-lg bg-white"
+                />
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Modais apenas para visualização/impressão A4 e escolha de vaga */}

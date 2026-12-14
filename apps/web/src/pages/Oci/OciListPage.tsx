@@ -14,9 +14,21 @@ import {
   Table2,
   ArrowRight,
   BarChart3,
+  Hash,
+  Upload,
+  X,
+  FileText,
+  Star,
 } from 'lucide-react';
-import { ociService, type OciDefinition, type OciEpisode, type OciKanbanColumn } from '../../services/oci';
+import {
+  ociService,
+  type OciApacNumbersResponse,
+  type OciDefinition,
+  type OciEpisode,
+  type OciKanbanColumn,
+} from '../../services/oci';
 import { formatDateShortBR } from '../../components/OciPrint/OciPrintUtils';
+import { useAuthStore } from '../../store/useAuthStore';
 
 const SLA_BADGES: Record<string, string> = {
   VERDE: 'bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-900/50 dark:text-emerald-300 dark:border-emerald-700',
@@ -70,7 +82,25 @@ const KANBAN_COL_THEME: Record<string, { topBorder: string; dot: string; countBg
 
 export const OciListPage: React.FC = () => {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<'KANBAN' | 'EPISODES' | 'CATALOG'>('KANBAN');
+  const { activeProfile, permissions } = useAuthStore();
+  const normProfile = String(activeProfile?.name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  const canManageApac = Boolean(
+    permissions?.includes('admin:access') ||
+      normProfile.includes('administrador') ||
+      normProfile.includes('regulador') ||
+      normProfile.includes('coordenador'),
+  );
+
+  const [activeTab, setActiveTab] = useState<'KANBAN' | 'EPISODES' | 'CATALOG' | 'APAC_NUMBERS'>('KANBAN');
+  const [selectedCatalogDef, setSelectedCatalogDef] = useState<OciDefinition | null>(null);
+  const [apacData, setApacData] = useState<OciApacNumbersResponse | null>(null);
+  const [apacStatusFilter, setApacStatusFilter] = useState<string>('ALL');
+  const [apacSearch, setApacSearch] = useState('');
+  const [importingApac, setImportingApac] = useState(false);
+  const [importFeedback, setImportFeedback] = useState<string | null>(null);
   const [scopeFilter, setScopeFilter] = useState<string>('');
   const [specialtyFilter, setSpecialtyFilter] = useState<string>('');
   const [slaFilter, setSlaFilter] = useState<'' | 'VERDE' | 'AMARELO' | 'VERMELHO'>('');
@@ -142,6 +172,50 @@ export const OciListPage: React.FC = () => {
     loadData();
   }, [loadData]);
 
+  const loadApacNumbers = useCallback(async () => {
+    if (!canManageApac) return;
+    try {
+      const res = await ociService.listApacNumbers({
+        status: apacStatusFilter,
+        search: apacSearch || undefined,
+        limit: 200,
+      });
+      setApacData(res);
+    } catch (err) {
+      console.error('Erro ao carregar numeração APAC:', err);
+    }
+  }, [canManageApac, apacStatusFilter, apacSearch]);
+
+  useEffect(() => {
+    if (activeTab === 'APAC_NUMBERS') {
+      if (!canManageApac) {
+        setActiveTab('KANBAN');
+        return;
+      }
+      loadApacNumbers();
+    }
+  }, [activeTab, canManageApac, loadApacNumbers]);
+
+  const handleImportApacFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportingApac(true);
+    setImportFeedback(null);
+    try {
+      const res = await ociService.importApacRangeTxt(file);
+      setImportFeedback(
+        `Faixa importada (${res.rangeStart} até ${res.rangeEnd}): ${res.insertedCount} novos números adicionados` +
+          (res.skippedCount > 0 ? `, ${res.skippedCount} já existentes ignorados.` : '.'),
+      );
+      await loadApacNumbers();
+    } catch (err: any) {
+      alert(err?.response?.data?.message || 'Erro ao importar arquivo de faixa APAC (.txt).');
+    } finally {
+      setImportingApac(false);
+    }
+  };
+
   const handleToggleDefScope = async (def: OciDefinition) => {
     const nextScope = def.defaultExecutionScope === 'MUNICIPAL' ? 'REGIONAL_EXTERNA' : 'MUNICIPAL';
     try {
@@ -203,6 +277,20 @@ export const OciListPage: React.FC = () => {
               <SlidersHorizontal className="w-3.5 h-3.5" />
               Catálogo ({definitions.length})
             </button>
+            {canManageApac && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('APAC_NUMBERS')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${
+                  activeTab === 'APAC_NUMBERS'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+                }`}
+              >
+                <Hash className="w-3.5 h-3.5" />
+                Numeração APAC
+              </button>
+            )}
           </div>
           <button
             type="button"
@@ -536,6 +624,144 @@ export const OciListPage: React.FC = () => {
             </table>
           </div>
         </div>
+      ) : activeTab === 'APAC_NUMBERS' && canManageApac ? (
+        <div className="space-y-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                <Hash className="w-4 h-4 text-blue-600" />
+                Faixas Oficiais de Numeração APAC-OCI (NUPRO / SES-PB)
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Importe o arquivo .txt oficial da SES/PB. Novas OCIs Municipais recebem automaticamente o próximo número disponível.
+              </p>
+            </div>
+            <label className="px-4 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-2 cursor-pointer shadow-sm">
+              <Upload className="w-4 h-4" />
+              {importingApac ? 'Importando...' : 'Importar Arquivo .txt de Faixa'}
+              <input
+                type="file"
+                accept=".txt,text/plain"
+                onChange={handleImportApacFile}
+                disabled={importingApac}
+                className="hidden"
+              />
+            </label>
+          </div>
+
+          {importFeedback && (
+            <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center justify-between">
+              <span>{importFeedback}</span>
+              <button type="button" onClick={() => setImportFeedback(null)} className="text-emerald-700 hover:underline">
+                Fechar
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+              <p className="text-xs font-semibold text-slate-500">Total Importado</p>
+              <p className="text-2xl font-extrabold text-slate-900 dark:text-white mt-1">{apacData?.summary.total ?? 0}</p>
+            </div>
+            <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+              <p className="text-xs font-semibold text-emerald-600">Disponíveis</p>
+              <p className="text-2xl font-extrabold text-emerald-600 mt-1">{apacData?.summary.available ?? 0}</p>
+            </div>
+            <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+              <p className="text-xs font-semibold text-blue-600">Em Uso em OCIs</p>
+              <p className="text-2xl font-extrabold text-blue-600 mt-1">{apacData?.summary.inUse ?? 0}</p>
+            </div>
+            <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+              <p className="text-xs font-semibold text-slate-500">Lotes / Ofícios</p>
+              <p className="text-2xl font-extrabold text-slate-900 dark:text-white mt-1">{apacData?.summary.batchesCount ?? 0}</p>
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-3">
+              <div className="relative flex-1 min-w-[220px]">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={apacSearch}
+                  onChange={(e) => setApacSearch(e.target.value)}
+                  placeholder="Buscar número da APAC (ex: 252670087701)..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white"
+                />
+              </div>
+              <select
+                value={apacStatusFilter}
+                onChange={(e) => setApacStatusFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+              >
+                <option value="ALL">Todos os Status</option>
+                <option value="DISPONIVEL">Disponíveis</option>
+                <option value="EM_USO">Em Uso</option>
+              </select>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 dark:bg-slate-800/70 text-[11px] uppercase font-bold text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                    <th className="px-4 py-3">Número APAC</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">OCI Vinculada</th>
+                    <th className="px-4 py-3">Paciente</th>
+                    <th className="px-4 py-3 text-right">Ação</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+                  {!apacData || apacData.items.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                        Nenhum número de APAC encontrado. Clique em <strong>Importar Arquivo .txt de Faixa</strong> para carregar a numeração oficial.
+                      </td>
+                    </tr>
+                  ) : (
+                    apacData.items.map((row) => (
+                      <tr key={row.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                        <td className="px-4 py-2.5 font-mono font-bold text-slate-900 dark:text-white">
+                          {row.apacNumber}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                              row.status === 'DISPONIVEL'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
+                                : 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300'
+                            }`}
+                          >
+                            {row.status === 'DISPONIVEL' ? 'DISPONÍVEL' : 'EM USO'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-slate-700 dark:text-slate-300">
+                          {row.episode?.protocolNumber || '—'}
+                        </td>
+                        <td className="px-4 py-2.5 text-slate-700 dark:text-slate-300">
+                          {row.episode?.patientName || '—'}
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          {row.episode ? (
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/oci/${row.episode!.id}`)}
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
+                            >
+                              Abrir OCI
+                            </button>
+                          ) : (
+                            <span className="text-slate-400">Livre</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       ) : (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
           <div className="overflow-x-auto">
@@ -545,13 +771,19 @@ export const OciListPage: React.FC = () => {
                   <th className="px-4 py-3">Código SIGTAP</th>
                   <th className="px-4 py-3">Especialidade</th>
                   <th className="px-4 py-3">Nome da OCI</th>
+                  <th className="px-4 py-3">Exames / Proc.</th>
                   <th className="px-4 py-3">SLA</th>
                   <th className="px-4 py-3">Escopo de Execução</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
                 {definitions.map((d) => (
-                  <tr key={d.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                  <tr
+                    key={d.id}
+                    onClick={() => setSelectedCatalogDef(d)}
+                    className="hover:bg-blue-50/50 dark:hover:bg-slate-800/60 cursor-pointer transition"
+                    title="Clique para ver os exames e procedimentos vinculados a esta OCI"
+                  >
                     <td className="px-4 py-2.5 font-mono font-bold text-blue-600 dark:text-blue-400">
                       {d.formattedCode}
                     </td>
@@ -559,11 +791,19 @@ export const OciListPage: React.FC = () => {
                       {d.specialtyArea}
                     </td>
                     <td className="px-4 py-2.5 text-slate-900 dark:text-white font-medium">{d.name}</td>
+                    <td className="px-4 py-2.5">
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
+                        {d.procedures?.length ?? 0} itens
+                      </span>
+                    </td>
                     <td className="px-4 py-2.5 font-semibold">{d.slaDays} dias</td>
                     <td className="px-4 py-2.5">
                       <button
                         type="button"
-                        onClick={() => handleToggleDefScope(d)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleDefScope(d);
+                        }}
                         className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition ${
                           d.defaultExecutionScope === 'MUNICIPAL'
                             ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200 dark:bg-emerald-900/50 dark:text-emerald-300'
@@ -580,6 +820,141 @@ export const OciListPage: React.FC = () => {
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Detalhes e Exames Vinculados à OCI do Catálogo */}
+      {selectedCatalogDef && (
+        <div
+          className="fixed inset-0 z-50 !mt-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setSelectedCatalogDef(null)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-300">
+                    {selectedCatalogDef.formattedCode}
+                  </span>
+                  <span className="text-xs font-bold text-slate-500">
+                    {selectedCatalogDef.specialtyArea}
+                  </span>
+                  <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+                    SLA: {selectedCatalogDef.slaDays} dias
+                  </span>
+                </div>
+                <h3 className="text-base font-extrabold text-slate-900 dark:text-white mt-1.5">
+                  {selectedCatalogDef.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedCatalogDef(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                  <span className="text-slate-500 block">Escopo Padrão</span>
+                  <strong className="text-slate-900 dark:text-white">
+                    {selectedCatalogDef.defaultExecutionScope === 'MUNICIPAL' ? 'Municipal (São Bento)' : 'Regional (PAR)'}
+                  </strong>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                  <span className="text-slate-500 block">Faixa Etária</span>
+                  <strong className="text-slate-900 dark:text-white">
+                    {selectedCatalogDef.minAge ?? 0} a {selectedCatalogDef.maxAge ?? 130} anos
+                  </strong>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                  <span className="text-slate-500 block">Restrição de Sexo</span>
+                  <strong className="text-slate-900 dark:text-white">
+                    {selectedCatalogDef.genderAllowed === 'F'
+                      ? 'Feminino'
+                      : selectedCatalogDef.genderAllowed === 'M'
+                        ? 'Masculino'
+                        : 'Ambos'}
+                  </strong>
+                </div>
+              </div>
+
+              {selectedCatalogDef.clinicalCriteria && selectedCatalogDef.clinicalCriteria.length > 0 && (
+                <div className="p-3.5 rounded-xl bg-blue-50/60 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900">
+                  <p className="text-xs font-bold text-blue-900 dark:text-blue-200 mb-1.5 flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5" />
+                    Critérios Clínicos de Inclusão
+                  </p>
+                  <ul className="list-disc pl-4 space-y-1 text-xs text-slate-700 dark:text-slate-300">
+                    {selectedCatalogDef.clinicalCriteria.map((c, idx) => (
+                      <li key={idx}>{c}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div>
+                <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-2">
+                  Exames e Procedimentos Vinculados ({selectedCatalogDef.procedures?.length ?? 0})
+                </h4>
+                <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 dark:bg-slate-800/70 text-[11px] uppercase font-bold text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                        <th className="px-3 py-2">SIGTAP</th>
+                        <th className="px-3 py-2">Procedimento / Exame</th>
+                        <th className="px-3 py-2">Categoria</th>
+                        <th className="px-3 py-2 text-right">Regra</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                      {(selectedCatalogDef.procedures || []).map((proc) => (
+                        <tr key={proc.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                          <td className="px-3 py-2 font-mono text-slate-600 dark:text-slate-400">
+                            {proc.sigtapCode}
+                          </td>
+                          <td className="px-3 py-2 font-semibold text-slate-900 dark:text-white">
+                            {proc.name}
+                          </td>
+                          <td className="px-3 py-2 text-slate-600 dark:text-slate-300">
+                            {proc.category}
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            {proc.isMandatory ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                                <Star className="w-3 h-3 fill-current" />
+                                OBRIGATÓRIO
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                Facultativo
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setSelectedCatalogDef(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900"
+              >
+                Fechar
+              </button>
+            </div>
           </div>
         </div>
       )}
