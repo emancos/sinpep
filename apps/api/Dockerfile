@@ -30,7 +30,8 @@ COPY apps/web/package*.json ./apps/web/
 RUN npm ci --include=dev --workspace=sinpep-api --include-workspace-root \
     --os=linux --cpu=arm64 --libc=musl --ignore-scripts \
     --no-audit --no-fund \
-    --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
+    --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 && \
+    mkdir -p /app/apps/api/node_modules
 
 # Estágio 3: Imagem final de Produção (linux/arm64, sem rodar npm ci dentro do QEMU)
 FROM node:22-alpine AS runner
@@ -42,6 +43,7 @@ ENV NODE_ENV=production
 COPY package*.json ./
 COPY apps/api/package*.json ./apps/api/
 COPY --from=deps-arm64 /app/node_modules ./node_modules
+COPY --from=deps-arm64 /app/apps/api/node_modules ./apps/api/node_modules
 
 # Copia artefatos compilados, docs e arquivos do Drizzle necessários para sincronização do banco
 COPY --from=builder /app/apps/api/tsconfig*.json ./apps/api/
