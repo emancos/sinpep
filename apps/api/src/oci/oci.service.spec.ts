@@ -375,4 +375,45 @@ describe('OciService Business Rules', () => {
       ),
     ).rejects.toThrow(/Apenas Regulador, Coordenador de Unidade ou Administrador/i);
   });
+
+  it('should block non-admin users from deleting an OCI episode', async () => {
+    const db = createMockDb([[{ id: 'ep1', status: 'SOLICITADA' }]]);
+    const service = new OciService(db as any);
+
+    await expect(
+      service.deleteEpisode({ id: 'u2', activeProfileName: 'Regulador (Central de Regulação)' }, 'ep1'),
+    ).rejects.toThrow(/Apenas Administradores podem excluir/i);
+  });
+
+  it('should block deleting FATURADA or CONCLUIDA OCI episodes even for admins', async () => {
+    const dbBilled = createMockDb([[{ id: 'ep-fat', status: 'FATURADA' }]]);
+    const serviceBilled = new OciService(dbBilled as any);
+
+    await expect(
+      serviceBilled.deleteEpisode({ id: 'u1', activeProfileName: 'Administrador' }, 'ep-fat'),
+    ).rejects.toThrow(/faturada ou encerrada/i);
+
+    const dbConcluded = createMockDb([[{ id: 'ep-conc', status: 'CONCLUIDA' }]]);
+    const serviceConcluded = new OciService(dbConcluded as any);
+
+    await expect(
+      serviceConcluded.deleteEpisode({ id: 'u1', activeProfileName: 'Administrador' }, 'ep-conc'),
+    ).rejects.toThrow(/faturada ou encerrada/i);
+  });
+
+  it('should rollback Kanban status to AUTORIZADA when all procedures are unmarked back to PENDENTE', async () => {
+    const db = createMockDb([
+      [{ id: 'ep1', status: 'AGUARDANDO_RETORNO', authorizedAt: '2026-12-14T10:00:00Z', firstConsultationDate: '2026-12-14' }],
+      [{ id: 'it1', episodeId: 'ep1', category: 'CONSULTA', status: 'REALIZADO', performedAt: '2026-12-14' }],
+      [{ id: 'it1', episodeId: 'ep1', category: 'CONSULTA', status: 'PENDENTE', isMandatory: true }],
+    ]);
+    const service = new OciService(db as any);
+    jest.spyOn(service, 'getEpisodeById').mockResolvedValue({ id: 'ep1', status: 'AUTORIZADA' } as any);
+
+    await service.updateEpisodeItem('ep1', 'it1', { status: 'PENDENTE' });
+
+    const episodeUpdateCall = db.update.mock.results[1].value.set.mock.calls[1][0];
+    expect(episodeUpdateCall.status).toBe('AUTORIZADA');
+    expect(episodeUpdateCall.firstConsultationDate).toBeNull();
+  });
 });

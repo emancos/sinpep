@@ -997,6 +997,12 @@ export class OciService {
       throw new NotFoundException('Episódio OCI não encontrado.');
     }
 
+    if (isEpisodeLocked(ep.status)) {
+      throw new BadRequestException(
+        `Não é possível alterar procedimentos de uma OCI com status "${ep.status}".`,
+      );
+    }
+
     const [item] = await this.db
       .select()
       .from(schema.ociEpisodeItems)
@@ -1011,20 +1017,22 @@ export class OciService {
 
     const nowIso = new Date().toISOString();
     const performedAt =
-      dto.performedAt || (dto.status === 'REALIZADO' ? nowIso.slice(0, 10) : item.performedAt);
+      dto.status === 'REALIZADO'
+        ? dto.performedAt || nowIso.slice(0, 10)
+        : null;
 
     await this.db
       .update(schema.ociEpisodeItems)
       .set({
         status: dto.status,
-        performedAt: performedAt || null,
+        performedAt,
         resultSummary: dto.resultSummary !== undefined ? dto.resultSummary : item.resultSummary,
         quantity: dto.quantity ?? item.quantity,
         updatedAt: nowIso,
       })
       .where(eq(schema.ociEpisodeItems.id, itemId));
 
-    // Atualiza datas e status do episódio automaticamente
+    // Atualiza datas e status do episódio automaticamente (avançando ou retrocedendo no Kanban)
     const allItems = await this.db
       .select()
       .from(schema.ociEpisodeItems)
@@ -1035,15 +1043,30 @@ export class OciService {
 
     if (item.category === 'CONSULTA' && dto.status === 'REALIZADO' && !firstConsultationDate) {
       firstConsultationDate = performedAt || nowIso.slice(0, 10);
+    } else if (
+      item.category === 'CONSULTA' &&
+      dto.status !== 'REALIZADO' &&
+      !allItems.some((i) => i.category === 'CONSULTA' && i.status === 'REALIZADO')
+    ) {
+      firstConsultationDate = null;
     }
 
     if (!['CONCLUIDA', 'PRONTA_FATURAMENTO', 'FATURADA', 'CANCELADA', 'NEGADA'].includes(ep.status)) {
       const anyDone = allItems.some((i) => i.status === 'REALIZADO');
+      const anyScheduled = allItems.some((i) => i.status === 'AGENDADO');
       const mandatoryExamsPending = allItems.some(
         (i) => i.isMandatory && i.category === 'EXAME' && i.status !== 'REALIZADO',
       );
       if (anyDone) {
         nextStatus = mandatoryExamsPending ? 'AGUARDANDO_EXAMES' : 'AGUARDANDO_RETORNO';
+      } else if (['EM_EXECUCAO', 'AGUARDANDO_EXAMES', 'AGUARDANDO_RETORNO'].includes(ep.status)) {
+        if (anyScheduled) {
+          nextStatus = 'EM_EXECUCAO';
+        } else if (ep.authorizedAt || ep.apacStartCompetency) {
+          nextStatus = 'AUTORIZADA';
+        } else {
+          nextStatus = 'SOLICITADA';
+        }
       }
     }
 
@@ -2845,6 +2868,119 @@ export class OciService {
         ...n,
         episode: n.episodeId ? episodesMap.get(n.episodeId) || null : null,
       })),
+    };
+  }
+
+  /**
+   * Exclusão definitiva de uma OCI e todos os dados vinculados (exclusivo Administrador).
+   * Bloqueia OCIs já faturadas ou concluídas/encerradas; libera vagas agendadas e devolve
+   * o número de APAC para a lista de disponíveis.
+   */
+  async deleteEpisode(user: any, id: string) {
+    const rawProfile = String(user?.activeProfileName || user?.profileName || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+    const isAdmin = Boolean(
+      user?.permissions?.includes('admin:access') || rawProfile.includes('administrador'),
+    );
+
+    if (!isAdmin) {
+      throw new ForbiddenException(
+        'Apenas Administradores podem excluir uma OCI.',
+      );
+    }
+
+    const [ep] = await this.db
+      .select()
+      .from(schema.ociEpisodes)
+      .where(eq(schema.ociEpisodes.id, id))
+      .limit(1);
+
+    if (!ep) {
+      throw new NotFoundException('Episódio OCI não encontrado.');
+    }
+
+    if (['FATURADA', 'CONCLUIDA'].includes(String(ep.status || '').toUpperCase())) {
+      throw new BadRequestException(
+        `Não é possível excluir uma OCI com status "${ep.status}" (faturada ou encerrada).`,
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+
+    // 1. Libera eventuais vagas agendadas vinculadas aos itens da OCI
+    const items = await this.db
+      .select()
+      .from(schema.ociEpisodeItems)
+      .where(eq(schema.ociEpisodeItems.episodeId, id));
+
+    const bookedSlotIds = items
+      .filter((it) => Boolean(it.scheduleSlotId) && it.status !== 'REALIZADO')
+      .map((it) => it.scheduleSlotId as string);
+
+    if (bookedSlotIds.length > 0) {
+      await this.db
+        .update(schema.scheduleSlots)
+        .set({
+          status: 'DISPONIVEL',
+          patientId: null,
+          bookedByUserId: null,
+          bookedAt: null,
+          updatedAt: nowIso,
+        })
+        .where(inArray(schema.scheduleSlots.id, bookedSlotIds));
+    }
+
+    // 2. Disponibiliza o(s) número(s) de APAC vinculados de volta para a lista oficial
+    await this.db
+      .update(schema.ociApacNumbers)
+      .set({
+        status: 'DISPONIVEL',
+        episodeId: null,
+        assignedByUserId: null,
+        assignedAt: null,
+      })
+      .where(eq(schema.ociApacNumbers.episodeId, id));
+
+    if (ep.apacNumber) {
+      await this.db
+        .update(schema.ociApacNumbers)
+        .set({
+          status: 'DISPONIVEL',
+          episodeId: null,
+          assignedByUserId: null,
+          assignedAt: null,
+        })
+        .where(
+          and(
+            eq(schema.ociApacNumbers.apacNumber, ep.apacNumber.trim()),
+            eq(schema.ociApacNumbers.episodeId, id),
+          ),
+        );
+    }
+
+    // 3. Remove vínculos opcionais em prontuários e episódios filhos antes de excluir
+    await this.db
+      .update(schema.medicalRecords)
+      .set({ ociEpisodeId: null })
+      .where(eq(schema.medicalRecords.ociEpisodeId, id));
+
+    await this.db
+      .update(schema.ociEpisodes)
+      .set({ parentEpisodeId: null })
+      .where(eq(schema.ociEpisodes.parentEpisodeId, id));
+
+    // 4. Exclui o episódio (itens, anexos e autorizações removidos via ON DELETE CASCADE)
+    await this.db
+      .delete(schema.ociEpisodes)
+      .where(eq(schema.ociEpisodes.id, id));
+
+    return {
+      deleted: true,
+      id,
+      protocolNumber: ep.protocolNumber,
+      releasedApacNumber: ep.apacNumber || null,
     };
   }
 }

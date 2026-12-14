@@ -271,6 +271,11 @@ export class OciController {
     return this.ociService.updateEpisode(req.user, id, dto);
   }
 
+  @Delete('episodes/:id')
+  deleteEpisode(@Request() req: any, @Param('id') id: string) {
+    return this.ociService.deleteEpisode(req.user, id);
+  }
+
   @Patch('episodes/:id/apac-number')
   assignEpisodeApacNumber(
     @Request() req: any,
