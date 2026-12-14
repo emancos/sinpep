@@ -32,6 +32,34 @@ export const MAX_UNSEEN_ACCESSES = 3;
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: '1.13.1',
+    date: '14 de dezembro de 2026',
+    summary: 'Novo Kanban OCI em raias verticais com paginação, exclusão controlada de OCIs pelo Administrador e melhorias de usabilidade.',
+    items: [
+      {
+        type: 'perf',
+        title: 'Kanban OCI em Raias Verticais com Paginação',
+        description:
+          'O quadro de acompanhamento de OCIs passou a exibir etapas em raias verticais expansíveis com grade responsiva e paginação independente por etapa, eliminando a rolagem horizontal.',
+        module: 'OCIs / Kanban',
+      },
+      {
+        type: 'feat',
+        title: 'Exclusão de OCIs pelo Administrador',
+        description:
+          'Administradores podem excluir episódios OCI em andamento (bloqueado para OCIs faturadas ou concluídas), liberando automaticamente vagas agendadas e devolvendo o número da APAC para a lista disponível.',
+        module: 'OCIs / Administração',
+      },
+      {
+        type: 'fix',
+        title: 'Retrocesso de Etapa no Kanban e Nomes Amigáveis de Status',
+        description:
+          'Desmarcar todos os procedimentos de uma OCI agora retrocede automaticamente sua etapa no quadro, e os badges passaram a exibir nomes legíveis (ex.: Aguardando Exames).',
+        module: 'OCIs / Kanban',
+      },
+    ],
+  },
+  {
     version: '1.13.0',
     date: '14 de dezembro de 2026',
     summary: 'Edição de episódios OCI, anexos, múltiplas autorizações SISREG, gestão de faixas APAC e Central de Documentação de Fluxos.',

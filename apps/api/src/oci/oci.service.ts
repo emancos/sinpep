@@ -2077,7 +2077,7 @@ export class OciService {
       category: 'PMAE / Regulação',
       summary:
         'Fluxo operacional completo das OCIs (execução municipal e referência regional), papéis envolvidos, documentos em A4 e indicadores oficiais da SES/PB.',
-      slideCount: 12,
+      slideCount: 14,
       filename: 'apresentacao-oci-sinpep.html',
       allowedProfileKeywords: [
         'administrador',
