@@ -1992,6 +1992,120 @@ export const ociEpisodeItemsRelations = relations(ociEpisodeItems, ({ one }) => 
   }),
 }));
 
+export const ociEpisodeAttachments = pgTable("oci_episode_attachments", {
+  id: uuid().primaryKey().notNull(),
+  episodeId: uuid("episode_id").notNull(),
+  fileName: text("file_name").notNull(),
+  storageKey: text("storage_key").notNull(),
+  mimeType: text("mime_type").notNull(),
+  fileSize: integer("file_size").notNull(),
+  category: text("category").default("OUTRO").notNull(),
+  description: text("description"),
+  uploadedByUserId: uuid("uploaded_by_user_id"),
+  createdAt: timestamp("created_at", { precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+  index("oci_episode_attachments_episode_idx").using("btree", table.episodeId.asc().nullsLast().op("uuid_ops")),
+  foreignKey({
+    columns: [table.episodeId],
+    foreignColumns: [ociEpisodes.id],
+    name: "oci_episode_attachments_episode_id_fkey",
+  }).onUpdate("cascade").onDelete("cascade"),
+  foreignKey({
+    columns: [table.uploadedByUserId],
+    foreignColumns: [users.id],
+    name: "oci_episode_attachments_user_id_fkey",
+  }).onUpdate("cascade").onDelete("set null"),
+]);
+
+export const ociEpisodeAuthorizations = pgTable("oci_episode_authorizations", {
+  id: uuid().primaryKey().notNull(),
+  episodeId: uuid("episode_id").notNull(),
+  episodeItemId: uuid("episode_item_id"),
+  procedureLabel: text("procedure_label"),
+  apacNumber: text("apac_number"),
+  sisregKey: text("sisreg_key"),
+  executingUnitName: text("executing_unit_name"),
+  executingUnitCnes: text("executing_unit_cnes"),
+  startCompetency: text("start_competency"),
+  endCompetency: text("end_competency"),
+  notes: text("notes"),
+  isPrimary: boolean("is_primary").default(false).notNull(),
+  createdByUserId: uuid("created_by_user_id"),
+  createdAt: timestamp("created_at", { precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+  updatedAt: timestamp("updated_at", { precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+  index("oci_episode_authorizations_episode_idx").using("btree", table.episodeId.asc().nullsLast().op("uuid_ops")),
+  foreignKey({
+    columns: [table.episodeId],
+    foreignColumns: [ociEpisodes.id],
+    name: "oci_episode_authorizations_episode_id_fkey",
+  }).onUpdate("cascade").onDelete("cascade"),
+  foreignKey({
+    columns: [table.episodeItemId],
+    foreignColumns: [ociEpisodeItems.id],
+    name: "oci_episode_authorizations_item_id_fkey",
+  }).onUpdate("cascade").onDelete("set null"),
+  foreignKey({
+    columns: [table.createdByUserId],
+    foreignColumns: [users.id],
+    name: "oci_episode_authorizations_user_id_fkey",
+  }).onUpdate("cascade").onDelete("set null"),
+]);
+
+export const ociApacBatches = pgTable("oci_apac_batches", {
+  id: uuid().primaryKey().notNull(),
+  unitName: text("unit_name"),
+  officeNumber: text("office_number"),
+  sequenceName: text("sequence_name"),
+  rangeStart: text("range_start"),
+  rangeEnd: text("range_end"),
+  totalCount: integer("total_count").default(0).notNull(),
+  sourceFilename: text("source_filename"),
+  importedByUserId: uuid("imported_by_user_id"),
+  createdAt: timestamp("created_at", { precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+  foreignKey({
+    columns: [table.importedByUserId],
+    foreignColumns: [users.id],
+    name: "oci_apac_batches_user_id_fkey",
+  }).onUpdate("cascade").onDelete("set null"),
+]);
+
+export const ociApacNumbers = pgTable("oci_apac_numbers", {
+  id: uuid().primaryKey().notNull(),
+  batchId: uuid("batch_id").notNull(),
+  apacNumber: text("apac_number").notNull(),
+  numericSequence: text("numeric_sequence").notNull(),
+  status: text("status").default("DISPONIVEL").notNull(),
+  episodeId: uuid("episode_id"),
+  assignedByUserId: uuid("assigned_by_user_id"),
+  assignedAt: timestamp("assigned_at", { precision: 3, mode: 'string' }),
+  createdAt: timestamp("created_at", { precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+  uniqueIndex("oci_apac_numbers_apac_number_key").using("btree", table.apacNumber.asc().nullsLast().op("text_ops")),
+  index("oci_apac_numbers_status_seq_idx").using(
+    "btree",
+    table.status.asc().nullsLast().op("text_ops"),
+    table.numericSequence.asc().nullsLast().op("text_ops"),
+  ),
+  index("oci_apac_numbers_episode_idx").using("btree", table.episodeId.asc().nullsLast().op("uuid_ops")),
+  foreignKey({
+    columns: [table.batchId],
+    foreignColumns: [ociApacBatches.id],
+    name: "oci_apac_numbers_batch_id_fkey",
+  }).onUpdate("cascade").onDelete("cascade"),
+  foreignKey({
+    columns: [table.episodeId],
+    foreignColumns: [ociEpisodes.id],
+    name: "oci_apac_numbers_episode_id_fkey",
+  }).onUpdate("cascade").onDelete("set null"),
+  foreignKey({
+    columns: [table.assignedByUserId],
+    foreignColumns: [users.id],
+    name: "oci_apac_numbers_user_id_fkey",
+  }).onUpdate("cascade").onDelete("set null"),
+]);
+
 
 
 
