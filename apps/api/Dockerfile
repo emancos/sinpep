@@ -1,4 +1,4 @@
-# Compilação TypeScript/NestJS nativa na arquitetura do runner (x86_64, sem QEMU)
+# Estágio 1: Compilação TypeScript/NestJS nativa na arquitetura do runner (x86_64, sem QEMU)
 FROM --platform=$BUILDPLATFORM node:22-alpine AS builder
 
 WORKDIR /app
@@ -9,7 +9,7 @@ COPY turbo.json ./
 COPY apps/api/package*.json ./apps/api/
 COPY apps/web/package*.json ./apps/web/
 
-# Instala somente o workspace da API (evita baixar dependências do frontend)
+# Instala somente o workspace da API (nativo x86_64)
 RUN npm ci --workspace=sinpep-api --include-workspace-root --no-audit --no-fund \
     --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
 
@@ -17,22 +17,33 @@ RUN npm ci --workspace=sinpep-api --include-workspace-root --no-audit --no-fund 
 COPY apps/api ./apps/api/
 RUN npx turbo run build --filter=sinpep-api
 
-# Estágio de Produção (target platform: linux/arm64 com Node 22 LTS, estável no QEMU)
-FROM node:22-alpine AS runner
+# Estágio 2: Resolução de node_modules para linux/arm64 (musl) NATIVAMENTE no x86_64 (sem QEMU!)
+# Evita travamentos do npm ci sob emulação QEMU no GitHub Actions
+FROM --platform=$BUILDPLATFORM node:22-alpine AS deps-arm64
 
 WORKDIR /app
 
-# Instala dependências da API (incluindo tsx e drizzle-kit de devDependencies para o push inicial do schema)
 COPY package*.json ./
 COPY apps/api/package*.json ./apps/api/
 COPY apps/web/package*.json ./apps/web/
 
-RUN npm ci --include=dev --workspace=sinpep-api --include-workspace-root --no-audit --no-fund \
+RUN npm ci --include=dev --workspace=sinpep-api --include-workspace-root \
+    --os=linux --cpu=arm64 --libc=musl --ignore-scripts \
+    --no-audit --no-fund \
     --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
+
+# Estágio 3: Imagem final de Produção (linux/arm64, sem rodar npm ci dentro do QEMU)
+FROM node:22-alpine AS runner
+
+WORKDIR /app
 
 ENV NODE_ENV=production
 
-# Copia artefatos compilados e arquivos do Drizzle necessários para sincronização do banco
+COPY package*.json ./
+COPY apps/api/package*.json ./apps/api/
+COPY --from=deps-arm64 /app/node_modules ./node_modules
+
+# Copia artefatos compilados, docs e arquivos do Drizzle necessários para sincronização do banco
 COPY --from=builder /app/apps/api/tsconfig*.json ./apps/api/
 COPY --from=builder /app/apps/api/drizzle.config.ts ./apps/api/
 COPY --from=builder /app/apps/api/drizzle ./apps/api/drizzle
