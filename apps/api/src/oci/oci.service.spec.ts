@@ -4,9 +4,12 @@ import {
   OciService,
   calculateAgeYears,
   calculatePmaeIndicators,
+  canManageApacNumber,
   computeEndCompetency,
   computeSlaInfo,
   doesSlotMatchOciProcedure,
+  isEpisodeLocked,
+  parseApacRangeTxt,
 } from './oci.service';
 
 describe('OCI Catalog & Pure Helpers', () => {
@@ -303,5 +306,73 @@ describe('OciService Business Rules', () => {
 
     expect(db.update).toHaveBeenCalledTimes(2);
     expect(service.getEpisodeById).toHaveBeenCalledWith('ep1');
+  });
+
+  it('should parse official NUPRO/SES-PB APAC range .txt file accurately', () => {
+    const sample = [
+      'ESTADO  DA  PARAÍBA',
+      'SECRETARIA DA SAÚDE',
+      'UNIDADE: PREFEITURA MUNICIPAL DE SÃO BENTO',
+      'Nº OFICIO: nº0643/2026/SMSSB',
+      'SEQUENCIA DISTRIBUÍDA: APAC ELETIVA PLENO (OCI) - 2026',
+      '',
+      'faixa de 252670087701 ate 252670087703',
+      '252670087701-9',
+      '252670087702-0',
+      '252670087703-0',
+      '252670087702-0', // duplicado ignorado
+    ].join('\r\n');
+
+    const parsed = parseApacRangeTxt(sample);
+    expect(parsed.unitName).toBe('PREFEITURA MUNICIPAL DE SÃO BENTO');
+    expect(parsed.officeNumber).toBe('nº0643/2026/SMSSB');
+    expect(parsed.sequenceName).toBe('APAC ELETIVA PLENO (OCI) - 2026');
+    expect(parsed.rangeStart).toBe('252670087701');
+    expect(parsed.rangeEnd).toBe('252670087703');
+    expect(parsed.numbers).toEqual([
+      { apacNumber: '252670087701-9', numericSequence: '252670087701' },
+      { apacNumber: '252670087702-0', numericSequence: '252670087702' },
+      { apacNumber: '252670087703-0', numericSequence: '252670087703' },
+    ]);
+  });
+
+  it('should enforce APAC number management roles and episode lock states', () => {
+    expect(canManageApacNumber({ activeProfileName: 'Administrador' })).toBe(true);
+    expect(canManageApacNumber({ activeProfileName: 'Regulador (Central de Regulação)' })).toBe(true);
+    expect(canManageApacNumber({ activeProfileName: 'Coordenador de Unidade' })).toBe(true);
+    expect(canManageApacNumber({ activeProfileName: 'Solicitante (Unidade de Saúde)' })).toBe(false);
+    expect(canManageApacNumber({ activeProfileName: 'Recepcionista' })).toBe(false);
+    expect(canManageApacNumber({ activeProfileName: 'Médico' })).toBe(false);
+
+    expect(isEpisodeLocked('FATURADA')).toBe(true);
+    expect(isEpisodeLocked('CANCELADA')).toBe(true);
+    expect(isEpisodeLocked('EXPIRADA')).toBe(true);
+    expect(isEpisodeLocked('SOLICITADA')).toBe(false);
+    expect(isEpisodeLocked('AUTORIZADA')).toBe(false);
+    expect(isEpisodeLocked('EM_EXECUCAO')).toBe(false);
+  });
+
+  it('should block editing a FATURADA or CANCELADA OCI episode', async () => {
+    const db = createMockDb([[{ id: 'ep-billed', status: 'FATURADA' }]]);
+    const service = new OciService(db as any);
+
+    await expect(
+      service.updateEpisode({ id: 'u1', activeProfileName: 'Administrador' }, 'ep-billed', {
+        clinicalHypothesis: 'Nova hipótese',
+      }),
+    ).rejects.toThrow(/não podem ser editados/i);
+  });
+
+  it('should block non-authorized profile from changing APAC number', async () => {
+    const db = createMockDb([[{ id: 'ep1', status: 'AUTORIZADA', apacNumber: null }]]);
+    const service = new OciService(db as any);
+
+    await expect(
+      service.assignEpisodeApacNumber(
+        { id: 'u2', activeProfileName: 'Recepcionista' },
+        'ep1',
+        { apacNumber: '252670087701-9' },
+      ),
+    ).rejects.toThrow(/Apenas Regulador, Coordenador de Unidade ou Administrador/i);
   });
 });

@@ -1,19 +1,22 @@
 import {
   Injectable,
   Inject,
+  Optional,
   BadRequestException,
   NotFoundException,
   ForbiddenException,
 } from '@nestjs/common';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { eq, desc, and, inArray, asc, gte, lte } from 'drizzle-orm';
+import { eq, desc, and, inArray, asc, gte, lte, ne, sql } from 'drizzle-orm';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as schema from '../database/schema';
 import { DATABASE_CONNECTION } from '../database/database.constants';
+import { StorageService } from '../storage/storage.service';
 import { OCI_CATALOG_35, formatSemanticOciProcedureName } from './oci-catalog.data';
 import {
+  AssignOciApacNumberDto,
   AuthorizeOciEpisodeDto,
   BillOciApacDto,
   ConcludeOciEpisodeDto,
@@ -22,7 +25,10 @@ import {
   ScheduleOciItemDto,
   TransitionOciStatusDto,
   UpdateOciDefinitionScopeDto,
+  UpdateOciEpisodeDto,
   UpdateOciEpisodeItemDto,
+  UploadOciAttachmentDto,
+  UpsertOciAuthorizationDto,
   UpsertOciParTargetDto,
 } from './dto/oci.dto';
 
@@ -243,11 +249,115 @@ export function calculatePmaeIndicators(input: {
   };
 }
 
+export function isEpisodeLocked(status: string): boolean {
+  return ['FATURADA', 'CANCELADA', 'EXPIRADA', 'NEGADA'].includes(String(status || '').toUpperCase());
+}
+
+export function canManageApacNumber(user: any): boolean {
+  const rawProfile = String(user?.activeProfileName || user?.profileName || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  const permissions: string[] = Array.isArray(user?.permissions) ? user.permissions : [];
+  return (
+    permissions.includes('admin:access') ||
+    rawProfile.includes('administrador') ||
+    rawProfile.includes('regulador') ||
+    rawProfile.includes('coordenador')
+  );
+}
+
+export interface ParsedApacRangeTxt {
+  unitName: string | null;
+  officeNumber: string | null;
+  sequenceName: string | null;
+  rangeStart: string | null;
+  rangeEnd: string | null;
+  numbers: Array<{ apacNumber: string; numericSequence: string }>;
+}
+
+/**
+ * Faz o parse do arquivo .txt oficial da NUPRO/SES-PB de distribuição de numeração APAC-OCI.
+ * Extrai metadados do cabeçalho e todos os números (XXXXXXXXXXXX-D) abaixo da linha "faixa de X ate Y".
+ */
+export function parseApacRangeTxt(content: string): ParsedApacRangeTxt {
+  const lines = String(content || '')
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .map((line) => line.trim());
+
+  let unitName: string | null = null;
+  let officeNumber: string | null = null;
+  let sequenceName: string | null = null;
+  let rangeStart: string | null = null;
+  let rangeEnd: string | null = null;
+  let rangeLineIndex = -1;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line) continue;
+
+    const norm = line
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
+    if (!unitName && norm.startsWith('unidade:')) {
+      unitName = line.slice(line.indexOf(':') + 1).trim() || null;
+    } else if (!officeNumber && (norm.startsWith('no oficio:') || norm.startsWith('n° oficio:') || norm.startsWith('nº oficio:') || norm.includes('oficio:'))) {
+      officeNumber = line.slice(line.indexOf(':') + 1).trim() || null;
+    } else if (!sequenceName && norm.includes('sequencia distribuida:')) {
+      sequenceName = line.slice(line.indexOf(':') + 1).trim() || null;
+    }
+
+    const faixaMatch = norm.match(/faixa\s+de\s+(\d{8,15})\s+ate\s+(\d{8,15})/);
+    if (faixaMatch) {
+      rangeStart = faixaMatch[1];
+      rangeEnd = faixaMatch[2];
+      rangeLineIndex = i;
+      break;
+    }
+  }
+
+  const startIdx = rangeLineIndex >= 0 ? rangeLineIndex + 1 : 0;
+  const seen = new Set<string>();
+  const numbers: Array<{ apacNumber: string; numericSequence: string }> = [];
+
+  for (let i = startIdx; i < lines.length; i++) {
+    const line = lines[i];
+    const match = line.match(/^(\d{12})-(\d)$/);
+    if (!match) continue;
+    const apacNumber = `${match[1]}-${match[2]}`;
+    if (seen.has(apacNumber)) continue;
+    seen.add(apacNumber);
+    numbers.push({
+      apacNumber,
+      numericSequence: match[1].padStart(12, '0'),
+    });
+  }
+
+  if (!rangeStart && numbers.length > 0) {
+    rangeStart = numbers[0].numericSequence;
+    rangeEnd = numbers[numbers.length - 1].numericSequence;
+  }
+
+  return {
+    unitName,
+    officeNumber,
+    sequenceName,
+    rangeStart,
+    rangeEnd,
+    numbers,
+  };
+}
+
 @Injectable()
 export class OciService {
   constructor(
     @Inject(DATABASE_CONNECTION)
     private readonly db: NodePgDatabase<typeof schema>,
+    @Optional()
+    private readonly storageService?: StorageService,
   ) {}
 
   /**
@@ -512,6 +622,11 @@ export class OciService {
       });
     }
 
+    // Alocação automática de número APAC oficial (somente para OCIs de execução MUNICIPAL)
+    if (executionScope === 'MUNICIPAL') {
+      await this.tryAllocateNextApacNumber(episodeId, user.id || user.userId);
+    }
+
     return this.getEpisodeById(episodeId);
   }
 
@@ -740,6 +855,44 @@ export class OciService {
       ? await this.listDefinitions({ specialtyArea: def.specialtyArea })
       : [];
 
+    const [rawAttachments, rawAuthorizations] = await Promise.all([
+      this.db
+        .select()
+        .from(schema.ociEpisodeAttachments)
+        .where(eq(schema.ociEpisodeAttachments.episodeId, ep.id))
+        .orderBy(desc(schema.ociEpisodeAttachments.createdAt)),
+      this.db
+        .select()
+        .from(schema.ociEpisodeAuthorizations)
+        .where(eq(schema.ociEpisodeAuthorizations.episodeId, ep.id))
+        .orderBy(asc(schema.ociEpisodeAuthorizations.createdAt)),
+    ]);
+
+    const extraUserIds = [
+      ...rawAttachments.map((a) => a.uploadedByUserId),
+      ...rawAuthorizations.map((a) => a.createdByUserId),
+    ].filter((uid): uid is string => Boolean(uid) && !userMap.has(uid as string));
+
+    if (extraUserIds.length > 0) {
+      const extraUsers = await this.db
+        .select()
+        .from(schema.users)
+        .where(inArray(schema.users.id, [...new Set(extraUserIds)]));
+      for (const u of extraUsers) {
+        userMap.set(u.id, { id: u.id, name: u.name, email: u.email });
+      }
+    }
+
+    const attachments = rawAttachments.map((att) => ({
+      ...att,
+      uploadedByUser: att.uploadedByUserId ? userMap.get(att.uploadedByUserId) || null : null,
+    }));
+
+    const authorizations = rawAuthorizations.map((auth) => ({
+      ...auth,
+      createdByUser: auth.createdByUserId ? userMap.get(auth.createdByUserId) || null : null,
+    }));
+
     const sla = computeSlaInfo(ep.createdAt, ep.slaDeadlineDate, def?.slaDays || 60, ep.status);
     const mandatoryItems = items.filter((i) => i.isMandatory);
     const mandatoryPending = mandatoryItems.filter((i) => i.status !== 'REALIZADO');
@@ -760,6 +913,9 @@ export class OciService {
       authorizedByUser: ep.authorizedByUserId ? userMap.get(ep.authorizedByUserId) || null : null,
       concludedByUser: ep.concludedByUserId ? userMap.get(ep.concludedByUserId) || null : null,
       items,
+      attachments,
+      authorizations,
+      isLocked: isEpisodeLocked(ep.status),
       sla,
       apacAudit: {
         hasValidCpf: Boolean((patient?.cpf || '').replace(/\D/g, '').length === 11),
@@ -785,6 +941,17 @@ export class OciService {
 
     if (!ep) {
       throw new NotFoundException('Episódio OCI não encontrado.');
+    }
+
+    if (isEpisodeLocked(ep.status)) {
+      throw new BadRequestException(
+        `Não é possível alterar autorização de uma OCI com status "${ep.status}".`,
+      );
+    }
+
+    const incomingApac = dto.apacNumber?.trim();
+    if (incomingApac && incomingApac !== (ep.apacNumber || '').trim()) {
+      await this.assignSpecificApacNumberInternal(user, ep, incomingApac);
     }
 
     const [def] = await this.db
@@ -1947,5 +2114,737 @@ export class OciService {
 
   getPresentationHtml(user: any): string {
     return this.getFlowDocHtml(user, 'fluxo-oci');
+  }
+
+  // ============================================================================
+  // EDIÇÃO DE EPISÓDIO OCI
+  // ============================================================================
+
+  async updateEpisode(user: any, id: string, dto: UpdateOciEpisodeDto) {
+    const [ep] = await this.db
+      .select()
+      .from(schema.ociEpisodes)
+      .where(eq(schema.ociEpisodes.id, id))
+      .limit(1);
+
+    if (!ep) {
+      throw new NotFoundException('Episódio OCI não encontrado.');
+    }
+
+    if (isEpisodeLocked(ep.status)) {
+      throw new BadRequestException(
+        `Episódios com status "${ep.status}" não podem ser editados.`,
+      );
+    }
+
+    const incomingApac = dto.apacNumber !== undefined ? dto.apacNumber.trim() : undefined;
+    if (incomingApac !== undefined && incomingApac !== (ep.apacNumber || '').trim()) {
+      if (incomingApac === '') {
+        if (!canManageApacNumber(user)) {
+          throw new ForbiddenException(
+            'Apenas Regulador, Coordenador de Unidade ou Administrador pode alterar o número da APAC.',
+          );
+        }
+        await this.releaseApacNumberForEpisode(ep.id, ep.apacNumber);
+      } else {
+        await this.assignSpecificApacNumberInternal(user, ep, incomingApac);
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    await this.db
+      .update(schema.ociEpisodes)
+      .set({
+        requestingHealthCenterId: dto.requestingHealthCenterId ?? ep.requestingHealthCenterId,
+        executingHealthCenterId:
+          dto.executingHealthCenterId !== undefined
+            ? dto.executingHealthCenterId || null
+            : ep.executingHealthCenterId,
+        executionScope: dto.executionScope ?? ep.executionScope,
+        externalExecutingUnitName:
+          dto.externalExecutingUnitName !== undefined
+            ? dto.externalExecutingUnitName.trim() || null
+            : ep.externalExecutingUnitName,
+        externalExecutingUnitCnes:
+          dto.externalExecutingUnitCnes !== undefined
+            ? dto.externalExecutingUnitCnes.trim() || null
+            : ep.externalExecutingUnitCnes,
+        sisregKey:
+          dto.sisregKey !== undefined ? dto.sisregKey.trim() || null : ep.sisregKey,
+        cid10Primary:
+          dto.cid10Primary !== undefined ? dto.cid10Primary.trim().toUpperCase() : ep.cid10Primary,
+        cid10Secondary:
+          dto.cid10Secondary !== undefined
+            ? dto.cid10Secondary.trim().toUpperCase() || null
+            : ep.cid10Secondary,
+        cid10Associated:
+          dto.cid10Associated !== undefined
+            ? dto.cid10Associated.trim().toUpperCase() || null
+            : ep.cid10Associated,
+        clinicalHypothesis:
+          dto.clinicalHypothesis !== undefined
+            ? dto.clinicalHypothesis.trim()
+            : ep.clinicalHypothesis,
+        clinicalJustification:
+          dto.clinicalJustification !== undefined
+            ? dto.clinicalJustification.trim()
+            : ep.clinicalJustification,
+        conservativeTreatmentNotes:
+          dto.conservativeTreatmentNotes !== undefined
+            ? dto.conservativeTreatmentNotes.trim() || null
+            : ep.conservativeTreatmentNotes,
+        apacNumber:
+          incomingApac !== undefined ? incomingApac || null : ep.apacNumber,
+        updatedAt: nowIso,
+      })
+      .where(eq(schema.ociEpisodes.id, id));
+
+    return this.getEpisodeById(id);
+  }
+
+  // ============================================================================
+  // MÚLTIPLAS AUTORIZAÇÕES NGR (APAC / SISREG / UNIDADE EXTERNA) DINÂMICAS
+  // ============================================================================
+
+  async addEpisodeAuthorization(user: any, episodeId: string, dto: UpsertOciAuthorizationDto) {
+    const [ep] = await this.db
+      .select()
+      .from(schema.ociEpisodes)
+      .where(eq(schema.ociEpisodes.id, episodeId))
+      .limit(1);
+
+    if (!ep) {
+      throw new NotFoundException('Episódio OCI não encontrado.');
+    }
+    if (isEpisodeLocked(ep.status)) {
+      throw new BadRequestException(
+        `Não é possível adicionar autorizações em uma OCI com status "${ep.status}".`,
+      );
+    }
+
+    const [def] = await this.db
+      .select()
+      .from(schema.ociDefinitions)
+      .where(eq(schema.ociDefinitions.id, ep.ociDefinitionId))
+      .limit(1);
+
+    const existingAuths = await this.db
+      .select()
+      .from(schema.ociEpisodeAuthorizations)
+      .where(eq(schema.ociEpisodeAuthorizations.episodeId, episodeId));
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const startComp =
+      dto.startCompetency?.trim() ||
+      ep.apacStartCompetency ||
+      `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const endComp = computeEndCompetency(startComp, def?.apacValidityCompetencies || 2);
+
+    const incomingApac = dto.apacNumber?.trim() || null;
+    const isPrimary = dto.isPrimary === true || existingAuths.length === 0;
+
+    if (incomingApac && incomingApac !== (ep.apacNumber || '').trim()) {
+      await this.assignSpecificApacNumberInternal(user, ep, incomingApac);
+    }
+
+    // Se já existia autorização legada diretamente na OCI e esta é a 1ª na nova tabela,
+    // preserva os dados legados sem perda criando um registro histórico se diferirem.
+    if (
+      existingAuths.length === 0 &&
+      (ep.sisregKey || ep.externalExecutingUnitName || ep.apacNumber) &&
+      !isPrimary
+    ) {
+      await this.db.insert(schema.ociEpisodeAuthorizations).values({
+        id: crypto.randomUUID(),
+        episodeId,
+        procedureLabel: 'Autorização Principal (Registro Anterior)',
+        apacNumber: ep.apacNumber,
+        sisregKey: ep.sisregKey,
+        executingUnitName: ep.externalExecutingUnitName,
+        executingUnitCnes: ep.externalExecutingUnitCnes,
+        startCompetency: ep.apacStartCompetency || startComp,
+        endCompetency: ep.apacEndCompetency || endComp,
+        isPrimary: true,
+        createdByUserId: ep.authorizedByUserId || user.id || user.userId,
+        createdAt: ep.authorizedAt || nowIso,
+        updatedAt: nowIso,
+      });
+    }
+
+    const authId = crypto.randomUUID();
+    await this.db.insert(schema.ociEpisodeAuthorizations).values({
+      id: authId,
+      episodeId,
+      episodeItemId: dto.episodeItemId || null,
+      procedureLabel: dto.procedureLabel?.trim() || null,
+      apacNumber: incomingApac,
+      sisregKey: dto.sisregKey?.trim() || null,
+      executingUnitName: dto.executingUnitName?.trim() || null,
+      executingUnitCnes: dto.executingUnitCnes?.trim() || null,
+      startCompetency: startComp,
+      endCompetency: endComp,
+      notes: dto.notes?.trim() || null,
+      isPrimary,
+      createdByUserId: user.id || user.userId,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+
+    // Sincroniza campos principais da OCI se for primária ou se a OCI ainda estiver SOLICITADA
+    const episodePatch: Record<string, any> = {
+      updatedAt: nowIso,
+    };
+    if (ep.status === 'SOLICITADA') {
+      episodePatch.status = 'AUTORIZADA';
+      episodePatch.authorizedByUserId = user.id || user.userId;
+      episodePatch.authorizedAt = nowIso;
+    }
+    if (isPrimary || !ep.apacStartCompetency) {
+      episodePatch.apacStartCompetency = startComp;
+      episodePatch.apacEndCompetency = endComp;
+    }
+    if (incomingApac && (isPrimary || !ep.apacNumber)) {
+      episodePatch.apacNumber = incomingApac;
+    }
+    if (dto.sisregKey?.trim() && (isPrimary || !ep.sisregKey)) {
+      episodePatch.sisregKey = dto.sisregKey.trim();
+    }
+    if (dto.executingUnitName?.trim() && (isPrimary || !ep.externalExecutingUnitName)) {
+      episodePatch.externalExecutingUnitName = dto.executingUnitName.trim();
+    }
+    if (dto.executingUnitCnes?.trim() && (isPrimary || !ep.externalExecutingUnitCnes)) {
+      episodePatch.externalExecutingUnitCnes = dto.executingUnitCnes.trim();
+    }
+
+    await this.db
+      .update(schema.ociEpisodes)
+      .set(episodePatch)
+      .where(eq(schema.ociEpisodes.id, episodeId));
+
+    return this.getEpisodeById(episodeId);
+  }
+
+  async deleteEpisodeAuthorization(user: any, episodeId: string, authId: string) {
+    const [ep] = await this.db
+      .select()
+      .from(schema.ociEpisodes)
+      .where(eq(schema.ociEpisodes.id, episodeId))
+      .limit(1);
+
+    if (!ep) {
+      throw new NotFoundException('Episódio OCI não encontrado.');
+    }
+    if (isEpisodeLocked(ep.status)) {
+      throw new BadRequestException(
+        `Não é possível remover autorizações de uma OCI com status "${ep.status}".`,
+      );
+    }
+
+    const [auth] = await this.db
+      .select()
+      .from(schema.ociEpisodeAuthorizations)
+      .where(
+        and(
+          eq(schema.ociEpisodeAuthorizations.id, authId),
+          eq(schema.ociEpisodeAuthorizations.episodeId, episodeId),
+        ),
+      )
+      .limit(1);
+
+    if (!auth) {
+      throw new NotFoundException('Autorização NGR não encontrada.');
+    }
+
+    if (auth.apacNumber && !canManageApacNumber(user)) {
+      throw new ForbiddenException(
+        'Apenas Regulador, Coordenador de Unidade ou Administrador pode remover uma autorização com número APAC.',
+      );
+    }
+
+    await this.db
+      .delete(schema.ociEpisodeAuthorizations)
+      .where(eq(schema.ociEpisodeAuthorizations.id, authId));
+
+    return this.getEpisodeById(episodeId);
+  }
+
+  // ============================================================================
+  // ANEXOS DE EPISÓDIOS OCI (S3 / StorageService)
+  // ============================================================================
+
+  async uploadEpisodeAttachment(
+    user: any,
+    episodeId: string,
+    file: Express.Multer.File,
+    dto: UploadOciAttachmentDto,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Nenhum arquivo enviado.');
+    }
+    const allowedMimes = [
+      'application/pdf',
+      'image/jpeg',
+      'image/jpg',
+      'image/png',
+      'image/webp',
+    ];
+    if (!allowedMimes.includes((file.mimetype || '').toLowerCase())) {
+      throw new BadRequestException(
+        'Tipo de arquivo não suportado. Envie PDF, JPG, PNG ou WebP.',
+      );
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      throw new BadRequestException('O arquivo excede o limite máximo de 15 MB.');
+    }
+
+    const [ep] = await this.db
+      .select()
+      .from(schema.ociEpisodes)
+      .where(eq(schema.ociEpisodes.id, episodeId))
+      .limit(1);
+
+    if (!ep) {
+      throw new NotFoundException('Episódio OCI não encontrado.');
+    }
+    if (isEpisodeLocked(ep.status)) {
+      throw new BadRequestException(
+        `Não é possível anexar arquivos em uma OCI com status "${ep.status}".`,
+      );
+    }
+    if (!this.storageService) {
+      throw new BadRequestException('Serviço de armazenamento indisponível.');
+    }
+
+    const storageKey = await this.storageService.uploadFile(file, ep.patientId);
+    const nowIso = new Date().toISOString();
+
+    const [created] = await this.db
+      .insert(schema.ociEpisodeAttachments)
+      .values({
+        id: crypto.randomUUID(),
+        episodeId,
+        fileName: file.originalname || 'anexo',
+        storageKey,
+        mimeType: file.mimetype || 'application/octet-stream',
+        fileSize: file.size || 0,
+        category: dto.category || 'OUTRO',
+        description: dto.description?.trim() || null,
+        uploadedByUserId: user.id || user.userId,
+        createdAt: nowIso,
+      })
+      .returning();
+
+    return created;
+  }
+
+  async getEpisodeAttachmentFile(episodeId: string, attachmentId: string) {
+    const [att] = await this.db
+      .select()
+      .from(schema.ociEpisodeAttachments)
+      .where(
+        and(
+          eq(schema.ociEpisodeAttachments.id, attachmentId),
+          eq(schema.ociEpisodeAttachments.episodeId, episodeId),
+        ),
+      )
+      .limit(1);
+
+    if (!att) {
+      throw new NotFoundException('Anexo da OCI não encontrado.');
+    }
+    if (!this.storageService) {
+      throw new BadRequestException('Serviço de armazenamento indisponível.');
+    }
+
+    const fileData = await this.storageService.getFileStream(att.storageKey);
+    return {
+      stream: fileData.stream,
+      mimeType: att.mimeType || fileData.mimeType || 'application/octet-stream',
+      fileName: att.fileName || fileData.name || 'anexo',
+    };
+  }
+
+  async deleteEpisodeAttachment(user: any, episodeId: string, attachmentId: string) {
+    const [ep] = await this.db
+      .select()
+      .from(schema.ociEpisodes)
+      .where(eq(schema.ociEpisodes.id, episodeId))
+      .limit(1);
+
+    if (!ep) {
+      throw new NotFoundException('Episódio OCI não encontrado.');
+    }
+    if (isEpisodeLocked(ep.status)) {
+      throw new BadRequestException(
+        `Não é possível excluir anexos de uma OCI com status "${ep.status}".`,
+      );
+    }
+
+    const [att] = await this.db
+      .select()
+      .from(schema.ociEpisodeAttachments)
+      .where(
+        and(
+          eq(schema.ociEpisodeAttachments.id, attachmentId),
+          eq(schema.ociEpisodeAttachments.episodeId, episodeId),
+        ),
+      )
+      .limit(1);
+
+    if (!att) {
+      throw new NotFoundException('Anexo da OCI não encontrado.');
+    }
+
+    const userId = user.id || user.userId;
+    if (att.uploadedByUserId && att.uploadedByUserId !== userId && !canManageApacNumber(user)) {
+      throw new ForbiddenException(
+        'Apenas quem enviou o anexo, Regulador, Coordenador ou Administrador pode excluí-lo.',
+      );
+    }
+
+    await this.db
+      .delete(schema.ociEpisodeAttachments)
+      .where(eq(schema.ociEpisodeAttachments.id, attachmentId));
+
+    return { deleted: true, id: attachmentId };
+  }
+
+  // ============================================================================
+  // GESTÃO DE NUMERAÇÃO OFICIAL APAC-OCI (POOL + IMPORTAÇÃO .TXT)
+  // ============================================================================
+
+  private async tryAllocateNextApacNumber(
+    episodeId: string,
+    userId?: string,
+  ): Promise<string | null> {
+    try {
+      const result = await this.db.execute(sql`
+        SELECT id, apac_number
+        FROM oci_apac_numbers
+        WHERE status = 'DISPONIVEL'
+        ORDER BY numeric_sequence ASC
+        LIMIT 1
+        FOR UPDATE SKIP LOCKED
+      `);
+      const row = (result as any)?.rows?.[0];
+      if (!row?.id || !row?.apac_number) {
+        return null;
+      }
+
+      const nowIso = new Date().toISOString();
+      await this.db
+        .update(schema.ociApacNumbers)
+        .set({
+          status: 'EM_USO',
+          episodeId,
+          assignedByUserId: userId || null,
+          assignedAt: nowIso,
+        })
+        .where(eq(schema.ociApacNumbers.id, row.id));
+
+      await this.db
+        .update(schema.ociEpisodes)
+        .set({
+          apacNumber: row.apac_number,
+          updatedAt: nowIso,
+        })
+        .where(eq(schema.ociEpisodes.id, episodeId));
+
+      return row.apac_number;
+    } catch {
+      return null;
+    }
+  }
+
+  private async releaseApacNumberForEpisode(episodeId: string, oldApacNumber?: string | null) {
+    if (!oldApacNumber) return;
+    await this.db
+      .update(schema.ociApacNumbers)
+      .set({
+        status: 'DISPONIVEL',
+        episodeId: null,
+        assignedByUserId: null,
+        assignedAt: null,
+      })
+      .where(
+        and(
+          eq(schema.ociApacNumbers.apacNumber, oldApacNumber.trim()),
+          eq(schema.ociApacNumbers.episodeId, episodeId),
+        ),
+      );
+  }
+
+  private async assignSpecificApacNumberInternal(
+    user: any,
+    ep: typeof schema.ociEpisodes.$inferSelect,
+    newApacNumber: string,
+  ): Promise<string> {
+    if (!canManageApacNumber(user)) {
+      throw new ForbiddenException(
+        'Apenas Regulador, Coordenador de Unidade ou Administrador pode alterar o número da APAC.',
+      );
+    }
+
+    const cleanNumber = newApacNumber.trim();
+    if (!cleanNumber) {
+      throw new BadRequestException('Informe um número de APAC válido.');
+    }
+
+    // Verifica se o número já está em uso em OUTRA OCI ativa ou faturada
+    const conflictingEpisodes = await this.db
+      .select({ id: schema.ociEpisodes.id, protocolNumber: schema.ociEpisodes.protocolNumber })
+      .from(schema.ociEpisodes)
+      .where(
+        and(
+          eq(schema.ociEpisodes.apacNumber, cleanNumber),
+          ne(schema.ociEpisodes.id, ep.id),
+        ),
+      )
+      .limit(1);
+
+    if (conflictingEpisodes.length > 0) {
+      throw new BadRequestException(
+        `O número de APAC "${cleanNumber}" já está em uso na OCI ${conflictingEpisodes[0].protocolNumber}.`,
+      );
+    }
+
+    const [poolEntry] = await this.db
+      .select()
+      .from(schema.ociApacNumbers)
+      .where(eq(schema.ociApacNumbers.apacNumber, cleanNumber))
+      .limit(1);
+
+    if (poolEntry && poolEntry.status === 'EM_USO' && poolEntry.episodeId && poolEntry.episodeId !== ep.id) {
+      throw new BadRequestException(
+        `O número de APAC "${cleanNumber}" já está vinculado a outra OCI na faixa oficial.`,
+      );
+    }
+
+    // Libera o número anterior de volta para DISPONIVEL (se pertencia à faixa)
+    if (ep.apacNumber && ep.apacNumber.trim() !== cleanNumber) {
+      await this.releaseApacNumberForEpisode(ep.id, ep.apacNumber);
+    }
+
+    // Marca o novo número como EM_USO se ele existir na faixa importada
+    if (poolEntry) {
+      await this.db
+        .update(schema.ociApacNumbers)
+        .set({
+          status: 'EM_USO',
+          episodeId: ep.id,
+          assignedByUserId: user.id || user.userId || null,
+          assignedAt: new Date().toISOString(),
+        })
+        .where(eq(schema.ociApacNumbers.id, poolEntry.id));
+    }
+
+    return cleanNumber;
+  }
+
+  async assignEpisodeApacNumber(user: any, episodeId: string, dto: AssignOciApacNumberDto) {
+    if (!canManageApacNumber(user)) {
+      throw new ForbiddenException(
+        'Apenas Regulador, Coordenador de Unidade ou Administrador pode atribuir ou alterar o número da APAC.',
+      );
+    }
+
+    const [ep] = await this.db
+      .select()
+      .from(schema.ociEpisodes)
+      .where(eq(schema.ociEpisodes.id, episodeId))
+      .limit(1);
+
+    if (!ep) {
+      throw new NotFoundException('Episódio OCI não encontrado.');
+    }
+    if (isEpisodeLocked(ep.status)) {
+      throw new BadRequestException(
+        `Não é possível alterar o número da APAC de uma OCI com status "${ep.status}".`,
+      );
+    }
+
+    const requested = dto.apacNumber?.trim();
+    if (!requested) {
+      if (ep.apacNumber) {
+        throw new BadRequestException(
+          'Esta OCI já possui número de APAC. Informe o novo número desejado para substituí-lo.',
+        );
+      }
+      const allocated = await this.tryAllocateNextApacNumber(episodeId, user.id || user.userId);
+      if (!allocated) {
+        throw new BadRequestException(
+          'Não há números de APAC disponíveis na faixa. Importe um arquivo .txt de faixa na aba Numeração APAC.',
+        );
+      }
+      return this.getEpisodeById(episodeId);
+    }
+
+    const validated = await this.assignSpecificApacNumberInternal(user, ep, requested);
+    await this.db
+      .update(schema.ociEpisodes)
+      .set({
+        apacNumber: validated,
+        updatedAt: new Date().toISOString(),
+      })
+      .where(eq(schema.ociEpisodes.id, episodeId));
+
+    return this.getEpisodeById(episodeId);
+  }
+
+  async importApacRangeTxt(user: any, file: Express.Multer.File) {
+    if (!canManageApacNumber(user)) {
+      throw new ForbiddenException(
+        'Apenas Regulador, Coordenador de Unidade ou Administrador pode importar faixas de numeração APAC.',
+      );
+    }
+    if (!file || !file.buffer) {
+      throw new BadRequestException('Nenhum arquivo .txt enviado.');
+    }
+
+    const text = file.buffer.toString('utf-8');
+    const parsed = parseApacRangeTxt(text);
+
+    if (parsed.numbers.length === 0) {
+      throw new BadRequestException(
+        'Nenhum número de APAC válido (formato XXXXXXXXXXXX-D) foi encontrado abaixo da linha de faixa.',
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const batchId = crypto.randomUUID();
+    const userId = user.id || user.userId || null;
+
+    await this.db.insert(schema.ociApacBatches).values({
+      id: batchId,
+      unitName: parsed.unitName,
+      officeNumber: parsed.officeNumber,
+      sequenceName: parsed.sequenceName,
+      rangeStart: parsed.rangeStart,
+      rangeEnd: parsed.rangeEnd,
+      totalCount: parsed.numbers.length,
+      sourceFilename: file.originalname || 'faixa-apac.txt',
+      importedByUserId: userId,
+      createdAt: nowIso,
+    });
+
+    // Verifica quais números já existiam para reportar contagem exata
+    const allCodes = parsed.numbers.map((n) => n.apacNumber);
+    const existingRows = await this.db
+      .select({ apacNumber: schema.ociApacNumbers.apacNumber })
+      .from(schema.ociApacNumbers)
+      .where(inArray(schema.ociApacNumbers.apacNumber, allCodes));
+    const existingSet = new Set(existingRows.map((r) => r.apacNumber));
+
+    const toInsert = parsed.numbers
+      .filter((n) => !existingSet.has(n.apacNumber))
+      .map((n) => ({
+        id: crypto.randomUUID(),
+        batchId,
+        apacNumber: n.apacNumber,
+        numericSequence: n.numericSequence,
+        status: 'DISPONIVEL',
+        episodeId: null,
+        assignedByUserId: null,
+        assignedAt: null,
+        createdAt: nowIso,
+      }));
+
+    if (toInsert.length > 0) {
+      // Insere em lotes de 200 para eficiência
+      for (let i = 0; i < toInsert.length; i += 200) {
+        await this.db
+          .insert(schema.ociApacNumbers)
+          .values(toInsert.slice(i, i + 200))
+          .onConflictDoNothing();
+      }
+    }
+
+    return {
+      batchId,
+      unitName: parsed.unitName,
+      officeNumber: parsed.officeNumber,
+      sequenceName: parsed.sequenceName,
+      rangeStart: parsed.rangeStart,
+      rangeEnd: parsed.rangeEnd,
+      totalFound: parsed.numbers.length,
+      insertedCount: toInsert.length,
+      skippedCount: existingSet.size,
+    };
+  }
+
+  async listApacNumbers(user: any, filters?: { status?: string; search?: string; limit?: number }) {
+    if (!canManageApacNumber(user)) {
+      throw new ForbiddenException(
+        'Apenas Regulador, Coordenador de Unidade ou Administrador pode consultar a faixa de numeração APAC.',
+      );
+    }
+
+    const [batches, allNumbers] = await Promise.all([
+      this.db
+        .select()
+        .from(schema.ociApacBatches)
+        .orderBy(desc(schema.ociApacBatches.createdAt)),
+      this.db
+        .select()
+        .from(schema.ociApacNumbers)
+        .orderBy(asc(schema.ociApacNumbers.numericSequence)),
+    ]);
+
+    const summary = {
+      total: allNumbers.length,
+      available: allNumbers.filter((n) => n.status === 'DISPONIVEL').length,
+      inUse: allNumbers.filter((n) => n.status === 'EM_USO').length,
+      cancelled: allNumbers.filter((n) => n.status === 'CANCELADA').length,
+      batchesCount: batches.length,
+    };
+
+    const searchNorm = (filters?.search || '').trim().toLowerCase();
+    let filtered = allNumbers;
+    if (filters?.status && filters.status !== 'ALL') {
+      filtered = filtered.filter((n) => n.status === filters.status);
+    }
+    if (searchNorm) {
+      filtered = filtered.filter(
+        (n) =>
+          n.apacNumber.toLowerCase().includes(searchNorm) ||
+          n.numericSequence.toLowerCase().includes(searchNorm),
+      );
+    }
+
+    const limit = Math.min(Math.max(filters?.limit || 100, 1), 600);
+    const sliced = filtered.slice(0, limit);
+
+    const epIds = [...new Set(sliced.map((n) => n.episodeId).filter(Boolean) as string[])];
+    const episodesMap = new Map<string, { id: string; protocolNumber: string; status: string; patientName: string | null }>();
+
+    if (epIds.length > 0) {
+      const eps = await this.db
+        .select()
+        .from(schema.ociEpisodes)
+        .where(inArray(schema.ociEpisodes.id, epIds));
+      const pIds = [...new Set(eps.map((e) => e.patientId))];
+      const pats = pIds.length
+        ? await this.db.select().from(schema.patients).where(inArray(schema.patients.id, pIds))
+        : [];
+      const patMap = new Map(pats.map((p) => [p.id, p.name]));
+      for (const e of eps) {
+        episodesMap.set(e.id, {
+          id: e.id,
+          protocolNumber: e.protocolNumber,
+          status: e.status,
+          patientName: patMap.get(e.patientId) || null,
+        });
+      }
+    }
+
+    return {
+      summary,
+      batches,
+      items: sliced.map((n) => ({
+        ...n,
+        episode: n.episodeId ? episodesMap.get(n.episodeId) || null : null,
+      })),
+    };
   }
 }

@@ -3,16 +3,23 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Param,
   Body,
   Query,
   UseGuards,
   Request,
   Header,
+  UseInterceptors,
+  UploadedFile,
+  Res,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OciService } from './oci.service';
 import {
+  AssignOciApacNumberDto,
   AuthorizeOciEpisodeDto,
   BillOciApacDto,
   ConcludeOciEpisodeDto,
@@ -21,7 +28,10 @@ import {
   ScheduleOciItemDto,
   TransitionOciStatusDto,
   UpdateOciDefinitionScopeDto,
+  UpdateOciEpisodeDto,
   UpdateOciEpisodeItemDto,
+  UploadOciAttachmentDto,
+  UpsertOciAuthorizationDto,
   UpsertOciParTargetDto,
 } from './dto/oci.dto';
 import type { SlaSemaphore } from './oci.service';
@@ -137,6 +147,26 @@ export class OciController {
     return this.ociService.upsertParTarget(req.user, dto);
   }
 
+  @Get('apac-numbers')
+  listApacNumbers(
+    @Request() req: any,
+    @Query('status') status?: string,
+    @Query('search') search?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.ociService.listApacNumbers(req.user, {
+      status,
+      search,
+      limit: limit ? parseInt(limit, 10) : undefined,
+    });
+  }
+
+  @Post('apac-numbers/import')
+  @UseInterceptors(FileInterceptor('file'))
+  importApacRangeTxt(@Request() req: any, @UploadedFile() file: Express.Multer.File) {
+    return this.ociService.importApacRangeTxt(req.user, file);
+  }
+
   @Get('episodes')
   listEpisodes(
     @Query('status') status?: string,
@@ -230,5 +260,77 @@ export class OciController {
     @Body() dto: ConcludeOciEpisodeDto,
   ) {
     return this.ociService.concludeEpisode(req.user, id, dto);
+  }
+
+  @Patch('episodes/:id')
+  updateEpisode(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() dto: UpdateOciEpisodeDto,
+  ) {
+    return this.ociService.updateEpisode(req.user, id, dto);
+  }
+
+  @Patch('episodes/:id/apac-number')
+  assignEpisodeApacNumber(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() dto: AssignOciApacNumberDto,
+  ) {
+    return this.ociService.assignEpisodeApacNumber(req.user, id, dto);
+  }
+
+  @Post('episodes/:id/authorizations')
+  addEpisodeAuthorization(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() dto: UpsertOciAuthorizationDto,
+  ) {
+    return this.ociService.addEpisodeAuthorization(req.user, id, dto);
+  }
+
+  @Delete('episodes/:id/authorizations/:authId')
+  deleteEpisodeAuthorization(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Param('authId') authId: string,
+  ) {
+    return this.ociService.deleteEpisodeAuthorization(req.user, id, authId);
+  }
+
+  @Post('episodes/:id/attachments')
+  @UseInterceptors(FileInterceptor('file'))
+  uploadEpisodeAttachment(
+    @Request() req: any,
+    @Param('id') id: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Body() dto: UploadOciAttachmentDto,
+  ) {
+    return this.ociService.uploadEpisodeAttachment(req.user, id, file, dto);
+  }
+
+  @Get('episodes/:id/attachments/:attachmentId/file')
+  async getEpisodeAttachmentFile(
+    @Param('id') id: string,
+    @Param('attachmentId') attachmentId: string,
+    @Res() res: Response,
+  ) {
+    const fileData = await this.ociService.getEpisodeAttachmentFile(id, attachmentId);
+    res.setHeader('Content-Type', fileData.mimeType);
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${encodeURIComponent(fileData.fileName)}"`,
+    );
+    res.setHeader('Cache-Control', 'private, no-store');
+    fileData.stream.pipe(res);
+  }
+
+  @Delete('episodes/:id/attachments/:attachmentId')
+  deleteEpisodeAttachment(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Param('attachmentId') attachmentId: string,
+  ) {
+    return this.ociService.deleteEpisodeAttachment(req.user, id, attachmentId);
   }
 }
