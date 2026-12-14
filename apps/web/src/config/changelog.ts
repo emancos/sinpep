@@ -32,6 +32,48 @@ export const MAX_UNSEEN_ACCESSES = 3;
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: '1.13.0',
+    date: '14 de dezembro de 2026',
+    summary: 'Edição de episódios OCI, anexos, múltiplas autorizações SISREG, gestão de faixas APAC e Central de Documentação de Fluxos.',
+    items: [
+      {
+        type: 'feat',
+        title: 'Edição de Episódios OCI em Progresso',
+        description:
+          'Agora é possível editar dados clínicos, CID-10, escopo e informações de regulação de uma OCI em andamento, mantendo bloqueio automático para episódios faturados ou cancelados.',
+        module: 'OCIs / PMAE',
+      },
+      {
+        type: 'feat',
+        title: 'Anexos na OCI com Visualização Integrada',
+        description:
+          'Adicionado envio, visualização direta (PDF e imagens), download e exclusão de anexos categorizados (laudos de exames, fichas assinadas, autorizações e documentos do paciente).',
+        module: 'OCIs / Anexos',
+      },
+      {
+        type: 'feat',
+        title: 'Gestão de Numeração Oficial APAC-OCI por Faixa (.txt)',
+        description:
+          'Nova aba para importar arquivos oficiais de faixas de APAC (NUPRO/SES-PB), vinculando automaticamente o próximo número livre às novas OCIs municipais e permitindo atribuição ou alteração controlada para Regulador, Coordenador de Unidade e Administrador.',
+        module: 'OCIs / Regulação',
+      },
+      {
+        type: 'feat',
+        title: 'Múltiplas Autorizações NGR / SISREG e Detalhes no Catálogo',
+        description:
+          'Suporte a múltiplos registros de autorização NGR/SISREG para OCIs com exames realizados fora do município, além da visualização em modal dos exames vinculados ao clicar em qualquer OCI do catálogo.',
+        module: 'OCIs / Catálogo',
+      },
+      {
+        type: 'feat',
+        title: 'Central de Documentação de Fluxos do Sistema',
+        description:
+          'Novo acesso no rodapé da barra lateral com apresentações operacionais dos fluxos do sistema disponíveis para os perfis envolvidos.',
+        module: 'Documentação',
+      },
+    ],
+  },
+  {
     version: '1.12.0',
     date: '13 de dezembro de 2026',
     summary: 'Módulo completo de Gestão de OCIs (PMAE / Agora Tem Especialistas), Indicadores Oficiais SES/PB e nova base CMED de medicamentos.',
