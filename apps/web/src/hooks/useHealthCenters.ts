@@ -17,6 +17,14 @@ export interface HealthCenter {
     updatedAt: string;
 }
 
+export function isUbsOrPsfHealthCenter(hc?: { name?: string | null; noFantasia?: string | null }): boolean {
+    const raw = `${hc?.name || ''} ${hc?.noFantasia || ''}`
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase();
+    return /\b(UBS|PSF|USF|ESF)\b|UNIDADE\s+BASICA|POSTO\s+DE\s+SAUDE/.test(raw);
+}
+
 export const useHealthCenters = (params: PaginationParams, options?: { enabled?: boolean }) => {
     const token = useAuthStore((state) => state.token);
 

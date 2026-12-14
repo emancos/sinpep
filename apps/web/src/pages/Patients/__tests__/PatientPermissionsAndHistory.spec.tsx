@@ -75,6 +75,8 @@ vi.mock('../../../hooks/usePatients', () => ({
 }));
 
 vi.mock('../../../hooks/useHealthCenters', () => ({
+  isUbsOrPsfHealthCenter: (hc?: { name?: string | null }) =>
+    /\b(UBS|PSF|USF|ESF)\b/i.test(hc?.name || ''),
   useHealthCenters: () => ({
     data: {
       data: [

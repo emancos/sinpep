@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import * as zod from 'zod';
 import { useNavigate, useParams } from 'react-router-dom';
 import { usePatient, useUpdatePatient, checkPatientUnique } from '../../hooks/usePatients';
-import { useHealthCenters } from '../../hooks/useHealthCenters';
+import { useHealthCenters, isUbsOrPsfHealthCenter } from '../../hooks/useHealthCenters';
 import { useHealthAgents } from '../../hooks/useHealthAgents';
 import { useAuthStore } from '../../store/useAuthStore';
 import { toast } from 'sonner';
@@ -263,14 +263,6 @@ export const EditPatient: React.FC = () => {
         sortOrder: 'asc',
     });
 
-    // Load ACS/HealthAgents
-    const { data: healthAgentsData, isLoading: loadingAgents } = useHealthAgents({
-        page: 1,
-        limit: 500,
-        sortBy: 'name',
-        sortOrder: 'asc',
-    });
-
     const {
         control,
         handleSubmit,
@@ -314,10 +306,23 @@ export const EditPatient: React.FC = () => {
     const noPhoneValue = watch('noPhone');
     const watchPhones = watch('phones') || [];
 
-    // Filter health agents locally based on selected health center
-    const filteredAgents = healthAgentsData?.data.filter(
-        (agent) => agent.healthCenterId === selectedHealthCenterId
-    ) || [];
+    const territorialHealthCenters = (healthCentersData?.data || []).filter(
+        (c) => isUbsOrPsfHealthCenter(c) || c.id === selectedHealthCenterId
+    );
+
+    // Load ACS/HealthAgents directly for the selected UBS/PSF
+    const { data: healthAgentsData, isLoading: loadingAgents } = useHealthAgents(
+        {
+            page: 1,
+            limit: 200,
+            sortBy: 'name',
+            sortOrder: 'asc',
+            healthCenterId: selectedHealthCenterId || undefined,
+        },
+        { enabled: Boolean(selectedHealthCenterId) }
+    );
+
+    const filteredAgents = healthAgentsData?.data || [];
 
     // Initialize form when patient data is loaded
     useEffect(() => {
@@ -804,7 +809,7 @@ export const EditPatient: React.FC = () => {
                                                 {loadingCenters ? (
                                                     <option>Carregando unidades...</option>
                                                 ) : (
-                                                    healthCentersData?.data.map((c) => (
+                                                    territorialHealthCenters.map((c) => (
                                                         <option key={c.id} value={c.id}>
                                                             {c.name} {c.cnes ? `(CNES: ${c.cnes})` : ''}
                                                         </option>
