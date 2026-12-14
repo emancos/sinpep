@@ -30,13 +30,11 @@ export class HealthAgentsController {
   }
 
   @Get()
-  @Permissions('health-agents:read')
   findAll(@Query() query: PaginationQueryDto) {
     return this.healthAgentsService.findAll(query);
   }
 
   @Get(':id')
-  @Permissions('health-agents:read')
   findOne(@Param('id') id: string) {
     return this.healthAgentsService.findOne(id);
   }
