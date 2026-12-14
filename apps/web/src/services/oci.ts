@@ -10,6 +10,26 @@ export type OciSpecialtyArea =
 
 export type OciExecutionScope = 'MUNICIPAL' | 'REGIONAL_EXTERNA';
 
+export const OCI_STATUS_LABELS: Record<string, string> = {
+  SOLICITADA: 'Solicitada',
+  DEVOLVIDA: 'Devolvida',
+  AUTORIZADA: 'Autorizada',
+  EM_EXECUCAO: 'Em Execução',
+  AGUARDANDO_EXAMES: 'Aguardando Exames',
+  AGUARDANDO_RETORNO: 'Aguardando Retorno',
+  CONCLUIDA: 'Concluída',
+  PRONTA_FATURAMENTO: 'Pronta p/ Faturamento',
+  FATURADA: 'Faturada',
+  CANCELADA: 'Cancelada',
+  EXPIRADA: 'Expirada',
+  NEGADA: 'Negada',
+};
+
+export function formatOciStatus(status?: string | null): string {
+  if (!status) return '—';
+  return OCI_STATUS_LABELS[status] || status.replace(/_/g, ' ');
+}
+
 export interface OciDefinitionProcedure {
   id: string;
   ociDefinitionId: string;
@@ -654,6 +674,16 @@ export const ociService = {
     limit?: number;
   }): Promise<OciApacNumbersResponse> {
     const { data } = await api.get('/oci/apac-numbers', { params });
+    return data;
+  },
+
+  async deleteEpisode(id: string): Promise<{
+    deleted: boolean;
+    id: string;
+    protocolNumber: string;
+    releasedApacNumber: string | null;
+  }> {
+    const { data } = await api.delete(`/oci/episodes/${id}`);
     return data;
   },
 

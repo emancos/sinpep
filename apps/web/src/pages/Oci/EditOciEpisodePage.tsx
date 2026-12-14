@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Save, AlertTriangle, Lock, Loader2, Sparkles } from 'lucide-react';
 import {
   ociService,
+  formatOciStatus,
   type OciApacNumberItem,
   type OciEpisode,
   type OciExecutionScope,
@@ -180,7 +181,7 @@ export const EditOciEpisodePage: React.FC = () => {
         <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 flex items-center gap-3 text-sm">
           <Lock className="w-5 h-5 shrink-0" />
           <span>
-            Este episódio possui status <strong>{episode.status}</strong> e está bloqueado para edição para preservar o histórico de auditoria.
+            Este episódio possui status <strong>{formatOciStatus(episode.status)}</strong> e está bloqueado para edição para preservar o histórico de auditoria.
           </span>
         </div>
       )}

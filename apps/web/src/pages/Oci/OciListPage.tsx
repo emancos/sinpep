@@ -19,9 +19,14 @@ import {
   X,
   FileText,
   Star,
+  ChevronDown,
+  ChevronUp,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import {
   ociService,
+  formatOciStatus,
   type OciApacNumbersResponse,
   type OciDefinition,
   type OciEpisode,
@@ -101,10 +106,25 @@ export const OciListPage: React.FC = () => {
   const [apacSearch, setApacSearch] = useState('');
   const [importingApac, setImportingApac] = useState(false);
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
+  const [lanePageSize, setLanePageSize] = useState<number>(6);
+  const [lanePages, setLanePages] = useState<Record<string, number>>({});
+  const [openLanes, setOpenLanes] = useState<Record<string, boolean>>({
+    SOLICITADA: true,
+    AUTORIZADA: true,
+    EM_EXECUCAO: true,
+    AGUARDANDO_EXAMES: true,
+    AGUARDANDO_RETORNO: true,
+    PRONTA_FATURAMENTO: true,
+    FATURADA: false,
+  });
   const [scopeFilter, setScopeFilter] = useState<string>('');
   const [specialtyFilter, setSpecialtyFilter] = useState<string>('');
   const [slaFilter, setSlaFilter] = useState<'' | 'VERDE' | 'AMARELO' | 'VERMELHO'>('');
   const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    setLanePages({});
+  }, [scopeFilter, specialtyFilter, slaFilter, search, lanePageSize]);
   const [episodes, setEpisodes] = useState<OciEpisode[]>([]);
   const [kanbanColumns, setKanbanColumns] = useState<OciKanbanColumn[]>([]);
   const [definitions, setDefinitions] = useState<OciDefinition[]>([]);
@@ -398,131 +418,261 @@ export const OciListPage: React.FC = () => {
 
       {/* Conteúdo Principal */}
       {activeTab === 'KANBAN' ? (
-        <div className="flex gap-4 overflow-x-auto pb-4">
-          {kanbanColumns.map((col) => {
-            const theme = KANBAN_COL_THEME[col.key] || KANBAN_COL_THEME.SOLICITADA;
-            return (
-              <div
-                key={col.key}
-                className={`min-w-[300px] max-w-[320px] flex-shrink-0 bg-slate-200/75 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-700 border-t-4 ${theme.topBorder} rounded-2xl shadow-sm flex flex-col max-h-[72vh] overflow-hidden`}
+        <div className="space-y-3">
+          {/* Barra de controle das raias (itens por página + expandir/recolher) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+            <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+              <span className="font-semibold">Itens por página (por etapa):</span>
+              <select
+                value={lanePageSize}
+                onChange={(e) => setLanePageSize(Number(e.target.value))}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-slate-100"
               >
-                <div className="px-3.5 py-3 bg-white dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${theme.dot}`} />
-                    <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-800 dark:text-slate-100 truncate">
-                      {col.title}
-                    </h3>
-                  </div>
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold shrink-0 ${theme.countBg}`}
+                <option value={6}>6 itens</option>
+                <option value={9}>9 itens</option>
+                <option value={12}>12 itens</option>
+                <option value={24}>24 itens</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const next: Record<string, boolean> = {};
+                  kanbanColumns.forEach((c) => {
+                    next[c.key] = c.items.length > 0;
+                  });
+                  setOpenLanes(next);
+                }}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition"
+              >
+                Expandir etapas com itens
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next: Record<string, boolean> = {};
+                  kanbanColumns.forEach((c) => {
+                    next[c.key] = false;
+                  });
+                  setOpenLanes(next);
+                }}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition"
+              >
+                Recolher todas
+              </button>
+            </div>
+          </div>
+
+          {/* Raias Verticais Expansíveis (Zero Scroll Horizontal) */}
+          <div className="space-y-3">
+            {kanbanColumns.map((col) => {
+              const theme = KANBAN_COL_THEME[col.key] || KANBAN_COL_THEME.SOLICITADA;
+              const hasItems = col.items.length > 0;
+              const isOpen = openLanes[col.key] !== undefined ? openLanes[col.key] : hasItems && col.key !== 'FATURADA';
+              const totalPages = Math.max(1, Math.ceil(col.items.length / lanePageSize));
+              const currentPage = Math.min(lanePages[col.key] || 1, totalPages);
+              const startIdx = (currentPage - 1) * lanePageSize;
+              const pagedItems = col.items.slice(startIdx, startIdx + lanePageSize);
+              const criticalInLane = col.items.filter((i) => i.sla.semaphore === 'VERMELHO').length;
+
+              return (
+                <div
+                  key={col.key}
+                  className={`rounded-2xl border border-slate-300 dark:border-slate-700 border-l-4 ${theme.topBorder.replace('border-t-', 'border-l-')} bg-white dark:bg-slate-900 shadow-sm overflow-hidden`}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenLanes((prev) => ({
+                        ...prev,
+                        [col.key]: !isOpen,
+                      }))
+                    }
+                    className="w-full px-4 py-3 bg-slate-50/90 dark:bg-slate-800/80 hover:bg-slate-100/90 dark:hover:bg-slate-800 flex flex-wrap items-center justify-between gap-2 text-left transition"
                   >
-                    {col.count}
-                  </span>
-                </div>
-
-                <div className="p-3 space-y-3 overflow-y-auto flex-1">
-                  {loading ? (
-                    <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-800/40 py-8 px-4 text-center">
-                      <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                        Carregando episódios...
-                      </p>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${theme.dot}`} />
+                      <h3 className="text-xs sm:text-sm font-extrabold uppercase tracking-wide text-slate-800 dark:text-slate-100">
+                        {col.title}
+                      </h3>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold shrink-0 ${theme.countBg}`}
+                      >
+                        {col.count}
+                      </span>
+                      {criticalInLane > 0 && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300">
+                          {criticalInLane} SLA crítico
+                        </span>
+                      )}
                     </div>
-                  ) : col.items.length === 0 ? (
-                    <div className="rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-white/75 dark:bg-slate-800/40 py-8 px-4 text-center">
-                      <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-                        Nenhum episódio nesta etapa
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-500 mt-1">
-                        Os episódios movidos para cá aparecerão aqui
-                      </p>
+
+                    <div className="flex items-center gap-2 text-xs font-bold text-slate-500 dark:text-slate-400">
+                      {!hasItems && !loading ? (
+                        <span className="font-medium text-slate-400">Vazia</span>
+                      ) : (
+                        <span>{isOpen ? 'Recolher' : 'Expandir'}</span>
+                      )}
+                      {isOpen ? (
+                        <ChevronUp className="w-4 h-4" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4" />
+                      )}
                     </div>
-                  ) : (
-                    col.items.map((ep) => {
-                      const quickNext = NEXT_KANBAN_STEP[ep.status];
-                      const done = ep.mandatoryProgress?.done ?? 0;
-                      const total = ep.mandatoryProgress?.total ?? 0;
-                      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-                      const cardAccent = SLA_CARD_ACCENT[ep.sla.semaphore] || SLA_CARD_ACCENT.VERDE;
+                  </button>
 
-                      return (
-                        <div
-                          key={ep.id}
-                          className={`p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300/90 dark:border-slate-700 border-l-4 ${cardAccent} shadow-md hover:shadow-lg hover:border-blue-400 dark:hover:border-blue-500 space-y-2.5 transition-all`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-[11px] font-extrabold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded">
-                              {ep.protocolNumber}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                                SLA_BADGES[ep.sla.semaphore] || SLA_BADGES.VERDE
-                              }`}
-                            >
-                              {ep.sla.daysRemaining >= 0
-                                ? `${ep.sla.daysRemaining}d rest.`
-                                : `${Math.abs(ep.sla.daysRemaining)}d atraso`}
-                            </span>
-                          </div>
-
-                          <div>
-                            <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
-                              {ep.patient?.name}
-                            </p>
-                            <p className="text-[11px] text-blue-700 dark:text-blue-400 font-semibold truncate mt-0.5">
-                              {ep.definition?.formattedCode} • {ep.definition?.name}
-                            </p>
-                          </div>
-
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between text-[10px]">
-                              <span
-                                className={`px-2 py-0.5 rounded font-extrabold ${
-                                  ep.executionScope === 'MUNICIPAL'
-                                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-900/50 dark:text-emerald-300 dark:border-emerald-700'
-                                    : 'bg-slate-200 text-slate-800 border border-slate-300 dark:bg-slate-700 dark:text-slate-200 dark:border-slate-600'
-                                }`}
-                              >
-                                {ep.executionScope === 'MUNICIPAL' ? 'MUNICIPAL' : 'REGIONAL'}
-                              </span>
-                              <span className="font-bold text-slate-700 dark:text-slate-300">
-                                Obrigatórios: {done}/{total}
-                              </span>
-                            </div>
-                            <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                              <div
-                                className="h-full rounded-full bg-blue-600 dark:bg-blue-500 transition-all"
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
-                          </div>
-
-                          <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">
-                            <button
-                              type="button"
-                              onClick={() => navigate(`/oci/${ep.id}`)}
-                              className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition"
-                            >
-                              Gerenciar / Combo
-                            </button>
-                            {quickNext && (
-                              <button
-                                type="button"
-                                onClick={() => handleQuickTransition(ep.id, quickNext.status)}
-                                className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 inline-flex items-center gap-1 transition"
-                                title={quickNext.label}
-                              >
-                                Avançar <ArrowRight className="w-3 h-3" />
-                              </button>
-                            )}
-                          </div>
+                  {isOpen && (
+                    <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-100/60 dark:bg-slate-950/40 space-y-4">
+                      {loading ? (
+                        <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-800/40 py-6 px-4 text-center">
+                          <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                            Carregando episódios...
+                          </p>
                         </div>
-                      );
-                    })
+                      ) : col.items.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-900/40 py-5 px-4 text-center">
+                          <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                            Nenhum episódio nesta etapa com os filtros atuais.
+                          </p>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+                            {pagedItems.map((ep) => {
+                              const quickNext = NEXT_KANBAN_STEP[ep.status];
+                              const done = ep.mandatoryProgress?.done ?? 0;
+                              const total = ep.mandatoryProgress?.total ?? 0;
+                              const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+                              const cardAccent =
+                                SLA_CARD_ACCENT[ep.sla.semaphore] || SLA_CARD_ACCENT.VERDE;
+
+                              return (
+                                <div
+                                  key={ep.id}
+                                  className={`p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300/90 dark:border-slate-700 border-l-4 ${cardAccent} shadow-sm hover:shadow-md hover:border-blue-400 dark:hover:border-blue-500 space-y-2.5 transition-all`}
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-mono text-[11px] font-extrabold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded">
+                                      {ep.protocolNumber}
+                                    </span>
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                        SLA_BADGES[ep.sla.semaphore] || SLA_BADGES.VERDE
+                                      }`}
+                                    >
+                                      {ep.sla.daysRemaining >= 0
+                                        ? `${ep.sla.daysRemaining}d rest.`
+                                        : `${Math.abs(ep.sla.daysRemaining)}d atraso`}
+                                    </span>
+                                  </div>
+
+                                  <div>
+                                    <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                                      {ep.patient?.name}
+                                    </p>
+                                    <p className="text-[11px] text-blue-700 dark:text-blue-400 font-semibold truncate mt-0.5">
+                                      {ep.definition?.formattedCode} • {ep.definition?.name}
+                                    </p>
+                                  </div>
+
+                                  <div className="space-y-1">
+                                    <div className="flex items-center justify-between text-[10px]">
+                                      <span
+                                        className={`px-2 py-0.5 rounded font-extrabold ${
+                                          ep.executionScope === 'MUNICIPAL'
+                                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-900/50 dark:text-emerald-300 dark:border-emerald-700'
+                                            : 'bg-slate-200 text-slate-800 border border-slate-300 dark:bg-slate-700 dark:text-slate-200 dark:border-slate-600'
+                                        }`}
+                                      >
+                                        {ep.executionScope === 'MUNICIPAL' ? 'MUNICIPAL' : 'REGIONAL'}
+                                      </span>
+                                      <span className="font-bold text-slate-700 dark:text-slate-300">
+                                        Obrigatórios: {done}/{total}
+                                      </span>
+                                    </div>
+                                    <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                                      <div
+                                        className="h-full rounded-full bg-blue-600 dark:bg-blue-500 transition-all"
+                                        style={{ width: `${pct}%` }}
+                                      />
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+                                    <button
+                                      type="button"
+                                      onClick={() => navigate(`/oci/${ep.id}`)}
+                                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition"
+                                    >
+                                      Gerenciar / Combo
+                                    </button>
+                                    {quickNext && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleQuickTransition(ep.id, quickNext.status)}
+                                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 border border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 inline-flex items-center gap-1 transition"
+                                        title={quickNext.label}
+                                      >
+                                        Avançar <ArrowRight className="w-3 h-3" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {/* Paginação da Raia */}
+                          {totalPages > 1 && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 text-xs">
+                              <span className="text-slate-600 dark:text-slate-400 font-medium">
+                                Mostrando {startIdx + 1}–{Math.min(startIdx + lanePageSize, col.items.length)} de{' '}
+                                <strong>{col.items.length}</strong> episódios
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={currentPage <= 1}
+                                  onClick={() =>
+                                    setLanePages((prev) => ({
+                                      ...prev,
+                                      [col.key]: Math.max(1, currentPage - 1),
+                                    }))
+                                  }
+                                  className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
+                                >
+                                  <ChevronLeft className="w-3.5 h-3.5" />
+                                  Anterior
+                                </button>
+                                <span className="px-2 font-bold text-slate-700 dark:text-slate-200">
+                                  Página {currentPage} de {totalPages}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={currentPage >= totalPages}
+                                  onClick={() =>
+                                    setLanePages((prev) => ({
+                                      ...prev,
+                                      [col.key]: Math.min(totalPages, currentPage + 1),
+                                    }))
+                                  }
+                                  className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
+                                >
+                                  Próxima
+                                  <ChevronRight className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
                   )}
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       ) : activeTab === 'EPISODES' ? (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
@@ -604,7 +754,7 @@ export const OciListPage: React.FC = () => {
                       </td>
                       <td className="px-4 py-3">
                         <span className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200">
-                          {ep.status}
+                          {formatOciStatus(ep.status)}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">

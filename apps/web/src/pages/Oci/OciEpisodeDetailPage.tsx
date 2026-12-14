@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import {
   ociService,
+  formatOciStatus,
   type OciAttachment,
   type OciAttachmentCategory,
   type OciDefinition,
@@ -51,11 +52,11 @@ export const OciEpisodeDetailPage: React.FC = () => {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
+  const isAdmin = Boolean(
+    permissions?.includes('admin:access') || normProfile.includes('administrador'),
+  );
   const canManageApac = Boolean(
-    permissions?.includes('admin:access') ||
-      normProfile.includes('administrador') ||
-      normProfile.includes('regulador') ||
-      normProfile.includes('coordenador'),
+    isAdmin || normProfile.includes('regulador') || normProfile.includes('coordenador'),
   );
 
   const [episode, setEpisode] = useState<OciEpisode | null>(null);
@@ -140,6 +141,29 @@ export const OciEpisodeDetailPage: React.FC = () => {
       (episode.isLocked ||
         ['FATURADA', 'CANCELADA', 'EXPIRADA', 'NEGADA'].includes(episode.status)),
   );
+
+  const canDeleteEpisode = Boolean(
+    episode && isAdmin && !['FATURADA', 'CONCLUIDA'].includes(episode.status),
+  );
+
+  const handleDeleteEpisode = async () => {
+    if (!episode) return;
+    const confirmed = window.confirm(
+      `Tem certeza que deseja excluir permanentemente a OCI ${episode.protocolNumber}?\n\n` +
+        `Todos os procedimentos, anexos e autorizações vinculadas serão removidos` +
+        (episode.apacNumber
+          ? ` e o número de APAC ${episode.apacNumber} será devolvido para a lista de disponíveis.`
+          : '.'),
+    );
+    if (!confirmed) return;
+    setError('');
+    try {
+      await ociService.deleteEpisode(episode.id);
+      navigate('/oci', { replace: true });
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Não foi possível excluir a OCI.');
+    }
+  };
 
   const handleAssignNextApac = async () => {
     if (!episode) return;
@@ -390,7 +414,7 @@ export const OciEpisodeDetailPage: React.FC = () => {
                     {episode.executionScope === 'MUNICIPAL' ? 'EXECUÇÃO MUNICIPAL' : 'REFERÊNCIA REGIONAL'}
                   </span>
                   <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 text-[11px] font-bold">
-                    {episode.status}
+                    {formatOciStatus(episode.status)}
                   </span>
                 </>
               )}
@@ -412,6 +436,17 @@ export const OciEpisodeDetailPage: React.FC = () => {
               >
                 <Pencil className="w-3.5 h-3.5" />
                 Editar OCI
+              </button>
+            )}
+            {canDeleteEpisode && (
+              <button
+                type="button"
+                onClick={handleDeleteEpisode}
+                className="px-3 py-2 rounded-xl text-xs font-bold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 dark:bg-red-950/40 dark:hover:bg-red-950/70 dark:text-red-300 dark:border-red-900 flex items-center gap-1.5 shadow-xs transition"
+                title="Excluir OCI e liberar número APAC (apenas Administrador)"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Excluir OCI
               </button>
             )}
             <button
