@@ -7,6 +7,7 @@ import { join } from 'path';
 import * as fs from 'fs';
 import { json, urlencoded, Request, Response, NextFunction } from 'express';
 import { ensureAvatarUploadDir } from './users/avatar-upload.util';
+import { RedisIoAdapter } from './events/redis-io.adapter';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -80,6 +81,18 @@ async function bootstrap() {
 
   // Habilita encerramento gracioso (SIGTERM/SIGINT) para deploys seguros em produção
   app.enableShutdownHooks();
+
+  // Sincroniza WebSockets entre múltiplas réplicas via Redis quando REDIS_URL estiver definido
+  const redisIoAdapter = new RedisIoAdapter(app);
+  const redisConnected = await redisIoAdapter.connectToRedis();
+  if (redisConnected) {
+    app.useWebSocketAdapter(redisIoAdapter);
+    const cleanupRedis = () => {
+      void redisIoAdapter.disconnect();
+    };
+    process.once('SIGTERM', cleanupRedis);
+    process.once('SIGINT', cleanupRedis);
+  }
 
   await app.listen(process.env.PORT ?? 3000);
 }
