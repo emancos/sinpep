@@ -9,7 +9,6 @@ import {
   Query,
   UseGuards,
   Request,
-  Header,
   UseInterceptors,
   UploadedFile,
   Res,
@@ -40,25 +39,6 @@ import type { SlaSemaphore } from './oci.service';
 @UseGuards(JwtAuthGuard)
 export class OciController {
   constructor(private readonly ociService: OciService) {}
-
-  @Get('docs')
-  listFlowDocs(@Request() req: any) {
-    return this.ociService.listFlowDocs(req.user);
-  }
-
-  @Get('docs/presentation')
-  @Header('Content-Type', 'text/html; charset=utf-8')
-  @Header('Cache-Control', 'private, no-store')
-  getPresentationDoc(@Request() req: any) {
-    return this.ociService.getPresentationHtml(req.user);
-  }
-
-  @Get('docs/:slug')
-  @Header('Content-Type', 'text/html; charset=utf-8')
-  @Header('Cache-Control', 'private, no-store')
-  getFlowDocBySlug(@Request() req: any, @Param('slug') slug: string) {
-    return this.ociService.getFlowDocHtml(req.user, slug);
-  }
 
   @Get('definitions')
   listDefinitions(

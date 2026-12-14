@@ -26,6 +26,7 @@ import { SchedulesModule } from './schedules/schedules.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { BpaModule } from './bpa/bpa.module';
 import { OciModule } from './oci/oci.module';
+import { DocsModule } from './docs/docs.module';
 
 @Module({
   imports: [
@@ -54,6 +55,7 @@ import { OciModule } from './oci/oci.module';
     DashboardModule,
     BpaModule,
     OciModule,
+    DocsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
