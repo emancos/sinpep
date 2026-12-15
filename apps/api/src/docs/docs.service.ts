@@ -51,6 +51,53 @@ export class DocsService {
         'recepcionista',
       ],
     },
+    {
+      slug: 'fluxo-regulador',
+      title: 'Central de Regulação — Triagem e Avaliação',
+      category: 'Regulação Municipal',
+      summary:
+        'Diretrizes operacionais para triagem técnica de solicitações das UBS, decisão regulatória (autorizar, devolver ou indeferir), fila de espera ponderada e regras de agendamento automático.',
+      slideCount: 10,
+      filename: 'apresentacao-regulador-sinpep.html',
+      allowedProfileKeywords: ['administrador', 'regulador', 'coordenador'],
+    },
+    {
+      slug: 'fluxo-prontuario-medico',
+      title: 'Atendimento Médico e Prontuário Eletrônico',
+      category: 'Atenção Especializada / Consultório',
+      summary:
+        'Orientações ao corpo clínico sobre histórico unificado do paciente, atendimento em 3 etapas, prescrição pela base CMED, solicitação de exames, retorno programado e integração com OCIs.',
+      slideCount: 10,
+      filename: 'apresentacao-prontuario-medico-sinpep.html',
+      allowedProfileKeywords: ['administrador', 'medico'],
+    },
+    {
+      slug: 'fluxo-recepcao-tv',
+      title: 'Agenda, Recepção e Painel de Chamada (TV)',
+      category: 'Unidades Executantes / Recepção',
+      summary:
+        'Manual operacional para a recepção sobre agenda diária unificada, vinculação de ambulatórios/salas, check-in e validação de chave, gestão da fila presencial e operação do Painel TV.',
+      slideCount: 9,
+      filename: 'apresentacao-recepcao-tv-sinpep.html',
+      allowedProfileKeywords: ['administrador', 'recepcionista', 'coordenador'],
+    },
+    {
+      slug: 'guia-primeiros-passos',
+      title: 'Primeiros Passos no SINPEP',
+      category: 'Ambientação / Guia Geral',
+      summary:
+        'Guia introdutório para todos os perfis sobre acesso institucional, navegação, alternância de perfis e unidades, busca global (Ctrl+K), acessibilidade e acesso à documentação.',
+      slideCount: 8,
+      filename: 'apresentacao-primeiros-passos-sinpep.html',
+      allowedProfileKeywords: [
+        'administrador',
+        'solicitante',
+        'regulador',
+        'coordenador',
+        'medico',
+        'recepcionista',
+      ],
+    },
   ];
 
   private canAccessFlowDoc(user: any, allowedProfileKeywords: string[]): boolean {
