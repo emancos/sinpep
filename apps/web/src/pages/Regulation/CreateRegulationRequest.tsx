@@ -4,15 +4,12 @@ import {
   ArrowLeft,
   ArrowRight,
   Search,
-  Upload,
-  Paperclip,
   Trash2,
   Stethoscope,
   Activity,
   User,
   FileText,
   Send,
-  Phone,
   Check,
   Clock,
   Loader,
@@ -22,8 +19,6 @@ import {
   Plus,
   RefreshCw,
   Building2,
-  Printer,
-  AlertCircle,
 } from 'lucide-react';
 import { useProcedures, useProcedureGroups } from '../../hooks/useProcedures';
 import { useCreateRegulationRequest } from '../../hooks/useRegulation';
@@ -36,39 +31,16 @@ import { formatCPF, formatCNS, formatDateBR } from '../../utils/brazilianFormatt
 import axios from 'axios';
 import { toast } from 'sonner';
 
-interface AnamnesisState {
-  isHypertensive: boolean;
-  isDiabetic: boolean;
-  isSmoker: boolean;
-  otherDiseases: string;
-  isOncological: boolean;
-  oncologicalStage: string;
-  allergies: string;
-  isPcd: boolean;
-  pcdDescription: string;
-  continuousMedications: string[];
-  bloodPressure: string;
-  glycemia: string;
-  weight: string;
-  height: string;
-}
-
-const initialAnamnesis: AnamnesisState = {
-  isHypertensive: false,
-  isDiabetic: false,
-  isSmoker: false,
-  otherDiseases: '',
-  isOncological: false,
-  oncologicalStage: '',
-  allergies: '',
-  isPcd: false,
-  pcdDescription: '',
-  continuousMedications: [],
-  bloodPressure: '',
-  glycemia: '',
-  weight: '',
-  height: '',
-};
+import {
+  type AnamnesisState,
+  INITIAL_ANAMNESIS as initialAnamnesis,
+  calculateImc,
+  isDiagnosticGroup,
+} from './create-request/regulationRequestUtils';
+import { Step3DiagnosisAttachments } from './create-request/Step3DiagnosisAttachments';
+import { Step4ReviewSubmit } from './create-request/Step4ReviewSubmit';
+import { PatientDetailsVerificationModal } from './create-request/PatientDetailsVerificationModal';
+import { RequestSuccessModal } from './create-request/RequestSuccessModal';
 
 export const CreateRegulationRequest: React.FC = () => {
   const navigate = useNavigate();
@@ -180,31 +152,6 @@ export const CreateRegulationRequest: React.FC = () => {
     }));
   };
 
-  // Cálculo de IMC
-  const calculateImc = (weightStr?: string, heightStr?: string) => {
-    const w = parseFloat(weightStr?.replace(',', '.') || '0');
-    const h = parseFloat(heightStr?.replace(',', '.') || '0');
-    if (w > 0 && h > 0) {
-      const imc = w / (h * h);
-      let label = 'Normal';
-      let color = 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200';
-      if (imc < 18.5) {
-        label = 'Abaixo do peso';
-        color = 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 border-blue-200';
-      } else if (imc < 25) {
-        label = 'Peso normal';
-        color = 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200';
-      } else if (imc < 30) {
-        label = 'Sobrepeso';
-        color = 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border-amber-200';
-      } else {
-        label = 'Obesidade';
-        color = 'text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border-red-200';
-      }
-      return { imc: imc.toFixed(1), label, color };
-    }
-    return null;
-  };
 
   // =========================================================================
   // ETAPA 2: Tipo de Solicitação, Procedimento & Prioridade (Cards 2 e 3)
@@ -552,37 +499,6 @@ export const CreateRegulationRequest: React.FC = () => {
     { number: 4, title: 'Revisão & Protocolo', shortTitle: 'Revisão', icon: Check },
   ];
 
-  // Categorização inteligente dos grupos de procedimentos (SUS / SIGTAP)
-  const isDiagnosticGroup = (name: string): boolean => {
-    const upper = (name || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-
-    // Excluir explicitamente intervencionistas, cirúrgicos, odontologia, quimioterapia e cuidados
-    if (
-      upper.includes('INTERVENCIONISTA') ||
-      upper.includes('CIRURG') ||
-      upper.includes('ODONTO') ||
-      upper.includes('QUIMIO') ||
-      upper.includes('TERAPIA') ||
-      upper.includes('CUIDADOS')
-    ) {
-      return false;
-    }
-
-    return (
-      upper.includes('DIAGNOSTIC') ||
-      upper.includes('EXAME') ||
-      upper.includes('LABORATORI') ||
-      upper.includes('ULTRASSO') ||
-      upper.includes('TOMOGRAFIA') ||
-      upper.includes('RESSONANCIA') ||
-      upper.includes('MAMOGRAFIA') ||
-      upper.includes('PATOLOGIA') ||
-      upper.includes('CITOPATOLOGIA') ||
-      upper.includes('ELETRONEUROMIOGRAFIA') ||
-      upper.includes('MEDICINA NUCLEAR') ||
-      upper.includes('RADIODIAGNOSTICO')
-    );
-  };
 
   const filteredProcedureGroups = useMemo(() => {
     if (!procedureGroups || !Array.isArray(procedureGroups)) return [];
@@ -1792,453 +1708,39 @@ export const CreateRegulationRequest: React.FC = () => {
       {/* ETAPA 3: DIAGNÓSTICO CID-10, JUSTIFICATIVA & ANEXOS (CARDS 4 E 5) */}
       {/* ========================================================================= */}
       {currentStep === 3 && (
-        <div className="space-y-4 lg:space-y-6 animate-in fade-in duration-200">
-          {/* Card 4: Hipótese Diagnóstica (CID-10) e Justificativa Clínica */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-sm">
-            <div className="px-4 py-3 bg-purple-50/70 dark:bg-purple-950/30 border-b border-purple-100 dark:border-purple-900/40 rounded-t-lg flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="p-1.5 bg-purple-600 text-white rounded-md">
-                  <FileText className="w-4 h-4" />
-                </div>
-                <h2 className="text-sm font-bold text-purple-950 dark:text-purple-100 uppercase tracking-wide">
-                  4. Hipótese Diagnóstica (CID-10) e Justificativa Clínica <span className="text-red-500">*</span>
-                </h2>
-              </div>
-            </div>
-
-            <div className="p-4 lg:p-6 space-y-4">
-              {/* CID-10 Autocomplete */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Diagnóstico Principal (CID-10) <span className="text-red-500">*</span>
-                </label>
-
-                {selectedCid ? (
-                  <div className="flex items-center justify-between p-3 bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800 rounded-md">
-                    <div className="flex items-center gap-2.5">
-                      <span className="px-2 py-0.5 rounded bg-purple-600 text-white font-mono font-bold text-xs">
-                        {selectedCid.code}
-                      </span>
-                      <span className="text-xs lg:text-sm font-medium text-slate-800 dark:text-slate-200">
-                        {selectedCid.description}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedCid(null);
-                        setCidSearchTerm('');
-                      }}
-                      className="text-xs text-purple-700 dark:text-purple-300 hover:underline font-semibold cursor-pointer"
-                    >
-                      Alterar CID
-                    </button>
-                  </div>
-                ) : (
-                  <div className="relative">
-                    <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
-                    <input
-                      type="text"
-                      value={cidSearchTerm}
-                      onChange={(e) => setCidSearchTerm(e.target.value)}
-                      placeholder="Buscar CID-10 por código (ex: I10, E11, M54) ou descrição (ex: Hipertensão)..."
-                      className="w-full pl-9 pr-10 py-2 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-md text-xs lg:text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-purple-500 focus:border-purple-500"
-                    />
-                    {isSearchingCid ? (
-                      <Loader className="absolute right-3 top-2.5 w-4 h-4 text-purple-500 animate-spin" />
-                    ) : cidSearchTerm ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCidSearchTerm('');
-                          setCidResults([]);
-                        }}
-                        className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-                        title="Limpar busca"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    ) : null}
-
-                    {cidResults.length > 0 && (
-                      <div className="absolute z-50 left-0 right-0 mt-1 max-h-64 overflow-y-auto bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md shadow-2xl divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in zoom-in-95 duration-150">
-                        <div className="p-2 bg-slate-50 dark:bg-slate-800/60 text-3xs font-semibold text-slate-500 uppercase tracking-wider flex justify-between items-center">
-                          <span>{cidResults.length} resultado(s) encontrado(s)</span>
-                          <span className="text-purple-600 dark:text-purple-400 font-normal">Clique para selecionar</span>
-                        </div>
-                        {cidResults.map((c) => (
-                          <button
-                            key={c.code}
-                            type="button"
-                            onClick={() => {
-                              setSelectedCid(c);
-                              setCidResults([]);
-                              setCidSearchTerm('');
-                            }}
-                            className="w-full text-left p-2.5 hover:bg-purple-50/60 dark:hover:bg-slate-800 flex items-center justify-between cursor-pointer transition-colors"
-                          >
-                            <div className="flex items-center gap-2 min-w-0 pr-2">
-                              <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 dark:bg-purple-900/60 dark:text-purple-300 font-mono text-xs font-bold shrink-0">
-                                {c.code}
-                              </span>
-                              <span className="text-xs text-slate-700 dark:text-slate-300 truncate">
-                                {c.description}
-                              </span>
-                            </div>
-                            <span className="text-[11px] text-purple-600 dark:text-purple-400 font-semibold shrink-0">
-                              Escolher
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {!isSearchingCid && cidSearchTerm.trim().length >= 2 && cidResults.length === 0 && (
-                      <div className="absolute z-50 left-0 right-0 mt-1 p-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md shadow-lg text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2">
-                        <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
-                        <span>Nenhum CID-10 encontrado para &quot;{cidSearchTerm}&quot;. Tente outro código ou termo.</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Justificativa Clínica */}
-              <div>
-                <div className="flex justify-between items-center mb-1">
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Justificativa Clínica Detalhada <span className="text-red-500">*</span>
-                  </label>
-                  <span className="text-[11px] text-slate-400">
-                    {clinicalJustification.length} caracteres (mínimo 5)
-                  </span>
-                </div>
-                <textarea
-                  rows={4}
-                  value={clinicalJustification}
-                  onChange={(e) => setClinicalJustification(e.target.value)}
-                  placeholder="Descreva a queixa principal, tempo de evolução, sintomas, achados no exame físico e motivo claro da necessidade do encaminhamento..."
-                  className="w-full p-3 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-md text-xs lg:text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-purple-500 focus:border-purple-500"
-                />
-              </div>
-
-              {/* Histórico Clínico Prévio */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Histórico Clínico e Tratamentos Prévios na UBS (Opcional):
-                </label>
-                <textarea
-                  rows={2}
-                  value={clinicalHistory}
-                  onChange={(e) => setClinicalHistory(e.target.value)}
-                  placeholder="Informe comorbidades crônicas, cirurgias prévias ou tratamentos já tentados na unidade..."
-                  className="w-full p-3 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-md text-xs lg:text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-purple-500 focus:border-purple-500"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Card 5: Anexos e Documentos Comprobatórios */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-sm">
-            <div className="px-4 py-3 bg-indigo-50/70 dark:bg-indigo-950/30 border-b border-indigo-100 dark:border-indigo-900/40 rounded-t-lg flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="p-1.5 bg-indigo-600 text-white rounded-md">
-                  <Paperclip className="w-4 h-4" />
-                </div>
-                <h2 className="text-sm font-bold text-indigo-950 dark:text-indigo-100 uppercase tracking-wide">
-                  5. Anexos e Documentos Comprobatórios (Opcional)
-                </h2>
-              </div>
-              <span className="text-xs text-indigo-700 dark:text-indigo-300 font-medium">
-                PDF, JPG, PNG até 10MB
-              </span>
-            </div>
-
-            <div className="p-4 lg:p-6 space-y-3">
-              <label className="flex flex-col items-center justify-center p-6 border-2 border-dashed border-indigo-200 dark:border-indigo-800/80 hover:border-indigo-400 dark:hover:border-indigo-600 bg-indigo-50/20 dark:bg-indigo-950/10 rounded-md transition cursor-pointer text-center group">
-                <Upload className="w-8 h-8 text-indigo-500 group-hover:scale-110 transition-transform mb-2" />
-                <span className="text-xs lg:text-sm font-semibold text-slate-800 dark:text-slate-200">
-                  Clique para selecionar arquivos ou arraste aqui
-                </span>
-                <span className="text-[11px] text-slate-500 mt-1">
-                  Laudos anteriores, pedidos médicos digitalizados, receitas ou resultados de exames complementares
-                </span>
-                <input
-                  type="file"
-                  multiple
-                  accept="application/pdf,image/png,image/jpeg,image/jpg"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-              </label>
-
-              {/* Lista de Arquivos Anexados */}
-              {files.length > 0 && (
-                <div className="space-y-2 pt-2">
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block">
-                    Arquivos selecionados ({files.length}):
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {files.map((file, idx) => (
-                      <div
-                        key={idx}
-                        className="flex items-center justify-between p-2.5 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-md"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Paperclip className="w-4 h-4 text-indigo-500 shrink-0" />
-                          <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
-                            {file.name}
-                          </span>
-                          <span className="text-[10px] text-slate-400 shrink-0">
-                            ({(file.size / 1024).toFixed(0)} KB)
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => removeFile(idx)}
-                          className="p-1 text-slate-400 hover:text-red-500 transition cursor-pointer"
-                          title="Remover arquivo"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        <Step3DiagnosisAttachments
+          selectedCid={selectedCid}
+          setSelectedCid={setSelectedCid}
+          cidSearchTerm={cidSearchTerm}
+          setCidSearchTerm={setCidSearchTerm}
+          isSearchingCid={isSearchingCid}
+          cidResults={cidResults}
+          setCidResults={setCidResults}
+          clinicalJustification={clinicalJustification}
+          setClinicalJustification={setClinicalJustification}
+          clinicalHistory={clinicalHistory}
+          setClinicalHistory={setClinicalHistory}
+          files={files}
+          onFileChange={handleFileChange}
+          onRemoveFile={removeFile}
+        />
       )}
 
-      {/* ========================================================================= */}
-      {/* ETAPA 4: REVISÃO & PROTOCOLO */}
-      {/* ========================================================================= */}
       {currentStep === 4 && (
-        <div className="space-y-4 lg:space-y-6 animate-in fade-in duration-200">
-          {/* Header de Revisão */}
-          <div className="bg-gradient-to-r from-blue-600 to-indigo-700 text-white rounded-lg p-4 lg:p-5 shadow-md flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-white/20 rounded-md backdrop-blur-sm">
-                <Check className="w-6 h-6" />
-              </div>
-              <div>
-                <h2 className="text-base lg:text-lg font-bold">Revisão Final da Solicitação</h2>
-                <p className="text-xs text-blue-100">
-                  Confira atentamente os dados antes de encaminhar para a Regulação Municipal.
-                </p>
-              </div>
-            </div>
-            <span className="hidden sm:inline-block px-3 py-1 bg-white/20 text-white text-xs font-bold rounded-full">
-              Etapa 4 de 4
-            </span>
-          </div>
-
-          {/* Bloco 1: Paciente e Anamnese */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 lg:p-5 shadow-sm space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
-              <div className="flex items-center gap-2">
-                <User className="w-4 h-4 text-blue-600" />
-                <h3 className="font-bold text-xs lg:text-sm text-slate-900 dark:text-white uppercase tracking-wider">
-                  1. Paciente & Condições Clínicas
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCurrentStep(1)}
-                className="text-xs font-semibold text-blue-600 hover:text-blue-800 dark:text-blue-400 hover:underline cursor-pointer"
-              >
-                Editar Etapa 1
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-              <div>
-                <span className="text-slate-400 block">Nome do Paciente:</span>
-                <strong className="text-slate-800 dark:text-slate-200 text-sm">{selectedPatient?.name}</strong>
-                <div className="flex flex-wrap gap-x-3 text-slate-500 mt-0.5">
-                  <span>CPF: <strong>{formatCPF(selectedPatient?.cpf)}</strong></span>
-                  <span>CNS: <strong>{formatCNS(selectedPatient?.cns)}</strong></span>
-                  {selectedPatient?.birthDate && <span>Nasc: {formatDateBR(selectedPatient.birthDate)}</span>}
-                </div>
-              </div>
-
-              <div>
-                <span className="text-slate-400 block">Condições Clínicas / Anamnese:</span>
-                <div className="flex flex-wrap gap-1.5 mt-1">
-                  {anamnesis.isHypertensive && <span className="px-2 py-0.5 bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300 rounded font-semibold text-[10px]">Hipertenso</span>}
-                  {anamnesis.isDiabetic && <span className="px-2 py-0.5 bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300 rounded font-semibold text-[10px]">Diabético</span>}
-                  {anamnesis.isSmoker && <span className="px-2 py-0.5 bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300 rounded font-semibold text-[10px]">Fumante</span>}
-                  {anamnesis.isOncological && <span className="px-2 py-0.5 bg-purple-100 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 rounded font-semibold text-[10px]">Oncológico ({anamnesis.oncologicalStage || 'Sim'})</span>}
-                  {anamnesis.isPcd && <span className="px-2 py-0.5 bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 rounded font-semibold text-[10px]">PcD ({anamnesis.pcdDescription || 'Sim'})</span>}
-                  {!anamnesis.isHypertensive && !anamnesis.isDiabetic && !anamnesis.isSmoker && !anamnesis.isOncological && !anamnesis.isPcd && (
-                    <span className="text-slate-400 italic">Sem comorbidades crônicas declaradas</span>
-                  )}
-                </div>
-                {(anamnesis.bloodPressure || anamnesis.weight) && (
-                  <div className="text-[11px] text-slate-500 mt-1">
-                    {anamnesis.bloodPressure && <span>PA: {anamnesis.bloodPressure} • </span>}
-                    {anamnesis.weight && <span>Peso: {anamnesis.weight}kg • </span>}
-                    {anamnesis.height && <span>Alt: {anamnesis.height}m</span>}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Bloco 2: Tipo de Solicitação, Procedimento & Prioridade */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 lg:p-5 shadow-sm space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
-              <div className="flex items-center gap-2">
-                <Activity className="w-4 h-4 text-emerald-600" />
-                <h3 className="font-bold text-xs lg:text-sm text-slate-900 dark:text-white uppercase tracking-wider">
-                  2. Tipo de Solicitação & Prioridade
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCurrentStep(2)}
-                className="text-xs font-semibold text-blue-600 hover:text-blue-800 dark:text-blue-400 hover:underline cursor-pointer"
-              >
-                Editar Etapa 2
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-              <div>
-                <span className="text-slate-400 block">Modalidade:</span>
-                <span className="font-bold text-slate-800 dark:text-slate-200 text-sm">
-                  {requestType === 'CONSULTA' ? '🩺 Consulta Médica' : requestType === 'EXAME' ? '🧪 Exame Diagnóstico' : '⚡ Procedimento'}
-                </span>
-              </div>
-
-              <div>
-                <span className="text-slate-400 block">
-                  {requestType === 'CONSULTA'
-                    ? 'Consulta Médica:'
-                    : `${requestType === 'EXAME' ? 'Exames Solicitados' : 'Procedimentos Solicitados'} (${effectiveSelectedProcedures.length}):`}
-                </span>
-                {requestType === 'CONSULTA' ? (
-                  <strong className="text-slate-800 dark:text-slate-200 block">
-                    {selectedProcedureObj
-                      ? `${selectedProcedureObj.code ? `[${selectedProcedureObj.code}] ` : ''}${selectedProcedureObj.name}`
-                      : 'Não selecionado'}
-                  </strong>
-                ) : (
-                  <div>
-                    {selectedGroupName && (
-                      <span className="text-slate-600 dark:text-slate-300 font-semibold block text-[11px] mb-1">
-                        Grupo: {selectedGroupName}
-                      </span>
-                    )}
-                    {effectiveSelectedProcedures.length === 0 ? (
-                      <span className="text-slate-400 italic">Nenhum selecionado</span>
-                    ) : (
-                      <div className="space-y-1 max-h-36 overflow-y-auto pr-1">
-                        {effectiveSelectedProcedures.map((p: any, idx: number) => (
-                          <div
-                            key={p.id}
-                            className="flex items-center gap-1.5 text-slate-800 dark:text-slate-200 text-[11px] bg-slate-50 dark:bg-slate-800/50 px-2 py-1 rounded border border-slate-200 dark:border-slate-700/60"
-                          >
-                            <span className="w-4 h-4 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 flex items-center justify-center text-[9px] font-bold shrink-0">
-                              {idx + 1}
-                            </span>
-                            <span className="font-mono text-emerald-600 dark:text-emerald-400 font-bold shrink-0">
-                              {p.code ? `[${p.code}]` : ''}
-                            </span>
-                            <span className="truncate">{p.name}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <span className="text-slate-400 block">Classificação de Risco:</span>
-                <span
-                  className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-bold mt-0.5 ${
-                    priority === 'URGENCIA'
-                      ? 'bg-red-100 text-red-800 dark:bg-red-950/40 dark:text-red-300'
-                      : priority === 'PRIORITARIO'
-                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
-                      : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
-                  }`}
-                >
-                  {priority === 'URGENCIA' ? '🔴 Urgência Ambulatorial' : priority === 'PRIORITARIO' ? '🟡 Prioritário' : '🟢 Eletivo'}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Bloco 3: Diagnóstico, Justificativa & Anexos */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 lg:p-5 shadow-sm space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
-              <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-purple-600" />
-                <h3 className="font-bold text-xs lg:text-sm text-slate-900 dark:text-white uppercase tracking-wider">
-                  3. Diagnóstico (CID-10), Justificativa & Anexos
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCurrentStep(3)}
-                className="text-xs font-semibold text-blue-600 hover:text-blue-800 dark:text-blue-400 hover:underline cursor-pointer"
-              >
-                Editar Etapa 3
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <span className="text-slate-400 block">Diagnóstico Principal (CID-10):</span>
-                <div className="flex items-center gap-2 mt-0.5">
-                  <span className="px-2 py-0.5 rounded bg-purple-600 text-white font-mono font-bold text-xs">
-                    {selectedCid?.code}
-                  </span>
-                  <strong className="text-slate-800 dark:text-slate-200">{selectedCid?.description}</strong>
-                </div>
-              </div>
-
-              <div>
-                <span className="text-slate-400 block">Justificativa Clínica:</span>
-                <p className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-md text-slate-800 dark:text-slate-200 mt-1 whitespace-pre-wrap leading-relaxed">
-                  {clinicalJustification}
-                </p>
-              </div>
-
-              {clinicalHistory && (
-                <div>
-                  <span className="text-slate-400 block">Histórico Clínico na UBS:</span>
-                  <p className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-md text-slate-800 dark:text-slate-200 mt-1 whitespace-pre-wrap">
-                    {clinicalHistory}
-                  </p>
-                </div>
-              )}
-
-              <div>
-                <span className="text-slate-400 block">Documentos e Laudos Anexados:</span>
-                {files.length > 0 ? (
-                  <div className="flex flex-wrap gap-2 mt-1">
-                    {files.map((f, i) => (
-                      <span
-                        key={i}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 rounded text-xs text-indigo-700 dark:text-indigo-300"
-                      >
-                        <Paperclip className="w-3.5 h-3.5" />
-                        <span>{f.name}</span>
-                        <span className="text-[10px] text-slate-400">({(f.size / 1024).toFixed(0)} KB)</span>
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <span className="text-slate-400 italic">Nenhum anexo adicionado (opcional).</span>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+        <Step4ReviewSubmit
+          selectedPatient={selectedPatient}
+          anamnesis={anamnesis}
+          requestType={requestType}
+          selectedProcedureObj={selectedProcedureObj}
+          selectedGroupName={selectedGroupName}
+          effectiveSelectedProcedures={effectiveSelectedProcedures}
+          priority={priority}
+          selectedCid={selectedCid}
+          clinicalJustification={clinicalJustification}
+          clinicalHistory={clinicalHistory}
+          files={files}
+          onEditStep={setCurrentStep}
+        />
       )}
 
       {/* ========================================================================= */}
@@ -2305,118 +1807,10 @@ export const CreateRegulationRequest: React.FC = () => {
       {/* MODAL DE CONFERÊNCIA DE DADOS DO PACIENTE */}
       {/* ========================================================================= */}
       {showPatientDetailsModal && selectedPatient && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="relative w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl overflow-hidden my-8 max-h-[85vh] flex flex-col">
-            {/* Modal Header */}
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-blue-600 text-white rounded-md">
-                  <User className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 dark:text-white text-base">
-                    Ficha Cadastral do Paciente
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Conferência e verificação dos dados de identificação e contato
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowPatientDetailsModal(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-md transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Modal Body */}
-            <div className="p-5 space-y-4 overflow-y-auto">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
-                <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-md border border-slate-200 dark:border-slate-700/60">
-                  <span className="text-slate-400 block">Nome Completo:</span>
-                  <strong className="text-slate-800 dark:text-slate-100 text-sm">{selectedPatient.name}</strong>
-                </div>
-
-                <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-md border border-slate-200 dark:border-slate-700/60">
-                  <span className="text-slate-400 block">CPF:</span>
-                  <strong className="text-slate-800 dark:text-slate-100 text-sm">{formatCPF(selectedPatient.cpf)}</strong>
-                </div>
-
-                <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-md border border-slate-200 dark:border-slate-700/60">
-                  <span className="text-slate-400 block">Cartão Nacional de Saúde (CNS):</span>
-                  <strong className="text-slate-800 dark:text-slate-100 text-sm">{formatCNS(selectedPatient.cns)}</strong>
-                </div>
-
-                <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-md border border-slate-200 dark:border-slate-700/60">
-                  <span className="text-slate-400 block">Data de Nascimento:</span>
-                  <strong className="text-slate-800 dark:text-slate-100 text-sm">
-                    {formatDateBR(selectedPatient.birthDate)}
-                  </strong>
-                </div>
-
-                <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-md border border-slate-200 dark:border-slate-700/60">
-                  <span className="text-slate-400 block">Sexo / Gênero:</span>
-                  <strong className="text-slate-800 dark:text-slate-100 text-sm">
-                    {selectedPatient.gender === 'F' ? 'Feminino' : selectedPatient.gender === 'M' ? 'Masculino' : 'Outro'}
-                  </strong>
-                </div>
-
-                <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-md border border-slate-200 dark:border-slate-700/60">
-                  <span className="text-slate-400 block">Unidade Básica de Vínculo:</span>
-                  <strong className="text-slate-800 dark:text-slate-100 text-sm">
-                    {selectedPatient.healthCenter?.name || 'Não vinculada'}
-                  </strong>
-                </div>
-              </div>
-
-              {/* Endereço */}
-              <div className="p-3.5 bg-slate-50 dark:bg-slate-800/40 rounded-md border border-slate-200 dark:border-slate-700/60 text-xs">
-                <span className="text-slate-400 block mb-1">Endereço Residencial:</span>
-                <p className="text-slate-800 dark:text-slate-200 font-medium">
-                  {selectedPatient.address || 'Endereço não cadastrado no prontuário.'}
-                </p>
-              </div>
-
-              {/* Telefones de Contato */}
-              <div className="p-3.5 bg-slate-50 dark:bg-slate-800/40 rounded-md border border-slate-200 dark:border-slate-700/60 text-xs">
-                <span className="text-slate-400 block mb-2">Telefones de Contato:</span>
-                {selectedPatient.phones && selectedPatient.phones.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
-                    {selectedPatient.phones.map((ph: any, i: number) => (
-                      <span
-                        key={i}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md font-medium text-slate-800 dark:text-slate-200"
-                      >
-                        <Phone className="w-3.5 h-3.5 text-blue-500" />
-                        <span>{ph.phoneNumber}</span>
-                        {ph.isWhatsapp && (
-                          <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.2 rounded">
-                            WhatsApp
-                          </span>
-                        )}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <span className="text-slate-400 italic">Nenhum telefone registrado.</span>
-                )}
-              </div>
-            </div>
-
-            {/* Modal Footer */}
-            <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/50 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowPatientDetailsModal(false)}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-xs font-semibold shadow-sm transition cursor-pointer"
-              >
-                Conferência Concluída
-              </button>
-            </div>
-          </div>
-        </div>
+        <PatientDetailsVerificationModal
+          patient={selectedPatient}
+          onClose={() => setShowPatientDetailsModal(false)}
+        />
       )}
 
       {/* Modal de Agendamento em Vaga de Escala Aberta (Apenas se houver vagas disponíveis) */}
@@ -2439,106 +1833,14 @@ export const CreateRegulationRequest: React.FC = () => {
 
       {/* Modal de Conclusão / Protocolo Realizado (exibido quando não há vagas ou após agendamento) */}
       {showSuccessModal && completedRequest && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-900 rounded-xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 dark:border-slate-800 text-center space-y-4">
-            <div className="w-14 h-14 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 rounded-full flex items-center justify-center mx-auto shadow-inner">
-              <Check className="w-8 h-8 stroke-[3]" />
-            </div>
-
-            <div>
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                Solicitação Protocolada com Sucesso!
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                A solicitação foi registrada no sistema de regulação municipal.
-              </p>
-            </div>
-
-            <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-slate-800 text-left text-xs space-y-1.5">
-              <div className="flex justify-between items-center pb-1.5 border-b border-slate-200 dark:border-slate-700">
-                <span className="text-slate-500 font-semibold">Protocolo:</span>
-                <span className="font-mono font-bold text-slate-900 dark:text-white text-sm">
-                  #{completedRequest.protocolNumber}
-                </span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-slate-500 font-semibold">Paciente:</span>
-                <span className="font-bold text-slate-800 dark:text-slate-200 truncate max-w-[240px]">
-                  {completedRequest.patient?.name}
-                </span>
-              </div>
-              {completedRequest.groupProcedures && completedRequest.groupProcedures.length > 0 ? (
-                <div className="space-y-1">
-                  <div className="flex justify-between items-center gap-2">
-                    <span className="text-slate-500 font-semibold">Grupo / Procedimentos:</span>
-                    {completedRequest.procedureGroup && (
-                      <span className="font-semibold text-blue-600 dark:text-blue-400 truncate max-w-[240px]">
-                        {completedRequest.procedureGroup.name}
-                      </span>
-                    )}
-                  </div>
-                  <div className="pl-2.5 border-l-2 border-blue-500 space-y-0.5 max-h-28 overflow-y-auto">
-                    {completedRequest.groupProcedures.map((gp, idx) => (
-                      <div key={idx} className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                        {idx + 1}. {gp.name}{' '}
-                        {gp.sigtapCode || gp.code ? `(${gp.sigtapCode || gp.code})` : ''}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div className="flex justify-between items-center">
-                  <span className="text-slate-500 font-semibold">Procedimento:</span>
-                  <span className="font-semibold text-blue-600 dark:text-blue-400 truncate max-w-[240px]">
-                    {completedRequest.procedure
-                      ? `${completedRequest.procedure.code} - ${completedRequest.procedure.name}`
-                      : completedRequest.specialty?.name}
-                  </span>
-                </div>
-              )}
-              <div className="flex justify-between items-center pt-1 border-t border-slate-200 dark:border-slate-700">
-                <span className="text-slate-500 font-semibold">Situação:</span>
-                <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
-                  {completedRequest.status === 'AGENDADA'
-                    ? 'AGENDADA NA ESCALA'
-                    : 'AGUARDANDO ABERTURA DE VAGAS / REGULAÇÃO'}
-                </span>
-              </div>
-            </div>
-
-            {completedRequest.status !== 'AGENDADA' && (
-              <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-lg text-left text-[11px] text-amber-800 dark:text-amber-300 flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                <span>
-                  Não há vagas ou agendas abertas disponíveis para este procedimento no momento.
-                  A solicitação permanecerá na fila de regulação para agendamento oportuno.
-                </span>
-              </div>
-            )}
-
-            <div className="pt-2 flex flex-col sm:flex-row items-center gap-2 justify-center">
-              <button
-                type="button"
-                onClick={() => setShowPrintModal(true)}
-                className="w-full sm:w-auto px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-2 shadow-sm cursor-pointer active:scale-98"
-              >
-                <Printer className="w-4 h-4" />
-                <span>Imprimir Ficha de Solicitação</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowSuccessModal(false);
-                  navigate('/regulation/solicitor');
-                }}
-                className="w-full sm:w-auto px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-semibold transition cursor-pointer"
-              >
-                Concluir
-              </button>
-            </div>
-          </div>
-        </div>
+        <RequestSuccessModal
+          completedRequest={completedRequest}
+          onPrint={() => setShowPrintModal(true)}
+          onFinish={() => {
+            setShowSuccessModal(false);
+            navigate('/regulation/solicitor');
+          }}
+        />
       )}
 
       {/* Modal de Impressão da Ficha de Solicitação */}
