@@ -12,7 +12,7 @@ import * as crypto from 'crypto';
 import * as schema from '../database/schema';
 import { DATABASE_CONNECTION } from '../database/database.constants';
 import { StorageService } from '../storage/storage.service';
-import { OCI_CATALOG_35, formatSemanticOciProcedureName } from './oci-catalog.data';
+import { formatSemanticOciProcedureName } from './oci-catalog.data';
 import {
   AssignOciApacNumberDto,
   AuthorizeOciEpisodeDto,
@@ -29,468 +29,59 @@ import {
   UpsertOciAuthorizationDto,
   UpsertOciParTargetDto,
 } from './dto/oci.dto';
+import {
+  SlaSemaphore,
+  computeEndCompetency,
+  calculateAgeYears,
+  computeSlaInfo,
+  doesSlotMatchOciProcedure,
+  isEpisodeLocked,
+  canManageApacNumber,
+} from './oci-domain.helpers';
+import { OciCatalogService } from './oci-catalog.service';
+import { OciIndicatorsService } from './oci-indicators.service';
+import { OciAttachmentService } from './oci-attachment.service';
+import { OciApacPoolService } from './oci-apac-pool.service';
 
-export type SlaSemaphore = 'VERDE' | 'AMARELO' | 'VERMELHO';
-
-export function computeEndCompetency(startCompetency: string, validityCompetencies = 2): string {
-  const match = /^(\d{4})-(\d{2})$/.exec((startCompetency || '').trim());
-  if (!match) {
-    throw new BadRequestException('Competência inicial inválida. Utilize o formato AAAA-MM.');
-  }
-  const year = parseInt(match[1], 10);
-  const month = parseInt(match[2], 10);
-  if (month < 1 || month > 12) {
-    throw new BadRequestException('Mês da competência inválido.');
-  }
-  const totalMonths = year * 12 + (month - 1) + Math.max(1, validityCompetencies) - 1;
-  const endYear = Math.floor(totalMonths / 12);
-  const endMonth = (totalMonths % 12) + 1;
-  return `${endYear}-${String(endMonth).padStart(2, '0')}`;
-}
-
-export function calculateAgeYears(birthDateStr: string, refDate = new Date()): number {
-  const birth = new Date(birthDateStr);
-  if (Number.isNaN(birth.getTime())) return 0;
-  let age = refDate.getFullYear() - birth.getFullYear();
-  const monthDiff = refDate.getMonth() - birth.getMonth();
-  if (monthDiff < 0 || (monthDiff === 0 && refDate.getDate() < birth.getDate())) {
-    age--;
-  }
-  return Math.max(0, age);
-}
-
-export function computeSlaInfo(
-  createdAtStr: string,
-  slaDeadlineDateStr: string,
-  slaDays: number,
-  status: string,
-  now = new Date(),
-): { daysElapsed: number; daysRemaining: number; semaphore: SlaSemaphore } {
-  const created = new Date(createdAtStr);
-  const deadline = new Date(`${slaDeadlineDateStr}T23:59:59`);
-  const msPerDay = 1000 * 60 * 60 * 24;
-  const daysElapsed = Math.max(0, Math.floor((now.getTime() - created.getTime()) / msPerDay));
-  const daysRemaining = Math.ceil((deadline.getTime() - now.getTime()) / msPerDay);
-
-  if (['CONCLUIDA', 'PRONTA_FATURAMENTO', 'FATURADA', 'CANCELADA', 'NEGADA'].includes(status)) {
-    return { daysElapsed, daysRemaining, semaphore: 'VERDE' };
-  }
-  if (daysRemaining < 0) {
-    return { daysElapsed, daysRemaining, semaphore: 'VERMELHO' };
-  }
-  const ratio = slaDays > 0 ? daysElapsed / slaDays : 0;
-  if (ratio >= 0.6 || daysRemaining <= 10) {
-    return { daysElapsed, daysRemaining, semaphore: 'AMARELO' };
-  }
-  return { daysElapsed, daysRemaining, semaphore: 'VERDE' };
-}
-
-function normalizeText(value?: string | null): string {
-  return (value || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toUpperCase()
-    .trim();
-}
-
-const SPECIALTY_KEYWORDS: Record<string, string[]> = {
-  CARDIOLOGIA: ['CARDIOL', '225120'],
-  ORTOPEDIA: ['ORTOPED', 'TRAUMATOL', '225270'],
-  ONCOLOGIA: ['ONCOL', 'MASTOL', 'UROLOG', 'GASTRO', 'PROCTO', 'GINEC', 'CANCER', '225121'],
-  OFTALMOLOGIA: ['OFTALM', '225265'],
-  OTORRINOLARINGOLOGIA: ['OTORRIN', '225275'],
-  GINECOLOGIA: ['GINEC', 'OBSTETR', '225250'],
-};
-
-const EXAM_KEYWORDS_STOPWORDS = new Set([
-  'DE', 'DA', 'DO', 'DAS', 'DOS', 'EM', 'NO', 'NA', 'COM', 'SEM', 'POR', 'PARA', 'E', 'OU',
-  'COMPATIVEL', 'CID', 'TIPO', 'VIA', 'PELO', 'SISTEMA', 'EXAME', 'EXAMES', 'RECURSOS', 'AVALIACAO',
-]);
-
-export function doesSlotMatchOciProcedure(
-  slotInfo: {
-    procedureCode?: string | null;
-    procedureName?: string | null;
-    procedureGroupName?: string | null;
-    doctorSpecialtyNames?: string[];
-    scheduleCbo?: string | null;
-    scheduleType?: string | null;
-  },
-  filter: {
-    specialtyArea?: string;
-    procedureCode?: string;
-    procedureName?: string;
-    category?: string;
-  },
-): boolean {
-  const category = (filter.category || '').toUpperCase();
-  const specialty = (filter.specialtyArea || '').toUpperCase();
-  const haystack = normalizeText(
-    [
-      slotInfo.procedureName,
-      slotInfo.procedureGroupName,
-      ...(slotInfo.doctorSpecialtyNames || []),
-      slotInfo.scheduleCbo,
-    ]
-      .filter(Boolean)
-      .join(' '),
-  );
-
-  // 1. Consultas / Retornos / Teleconsultas: exige correspondência com a especialidade da OCI
-  if (['CONSULTA', 'RETORNO', 'TELECONSULTA'].includes(category)) {
-    const keywords = SPECIALTY_KEYWORDS[specialty] || (specialty ? [normalizeText(specialty)] : []);
-    if (keywords.length === 0) return true;
-    return keywords.some((kw) => haystack.includes(kw));
-  }
-
-  // 2. Exames: casa por código SIGTAP exato OU por palavras-chave semânticas do exame
-  if (category === 'EXAME') {
-    const targetCode = (filter.procedureCode || '').replace(/\D/g, '');
-    const slotCode = (slotInfo.procedureCode || '').replace(/\D/g, '');
-    if (targetCode && slotCode && targetCode === slotCode) {
-      return true;
-    }
-
-    const procWords = normalizeText(filter.procedureName)
-      .replace(/[^A-Z0-9\s]/g, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length >= 4 && !EXAM_KEYWORDS_STOPWORDS.has(w));
-
-    if (procWords.length > 0) {
-      // Mapeia abreviações comuns (ex: RADIOGRAFIA -> RX, ULTRASSONOGRAFIA -> USG, ELETROCARDIOGRAMA -> ECG)
-      const expanded = new Set(procWords);
-      if (procWords.some((w) => w.startsWith('RADIOGRAF'))) expanded.add('RAIO');
-      if (procWords.some((w) => w.startsWith('ULTRASSON'))) expanded.add('USG');
-      if (procWords.some((w) => w.startsWith('ELETROCARD'))) expanded.add('ECG');
-      if (procWords.some((w) => w.startsWith('ECOCARD'))) expanded.add('ECO');
-      if (procWords.some((w) => w.startsWith('TOMOGRAF'))) expanded.add('TOMO');
-      if (procWords.some((w) => w.startsWith('RESSONANC'))) expanded.add('RESSON');
-
-      return Array.from(expanded).some((kw) => haystack.includes(kw));
-    }
-  }
-
-  return true;
-}
-
-export function calculatePmaeIndicators(input: {
-  totalRequested: number;
-  totalScheduled: number;
-  totalAbsences: number;
-  totalCompleted: number;
-  totalParPlanned: number;
-  totalOfferedSlots: number;
-}) {
-  const round1 = (n: number) => Math.round(n * 10) / 10;
-
-  // Indicador 1: Taxa de usuários com consultas agendadas a partir das solicitações (%) — Meta > 85%
-  const schedulingRate =
-    input.totalRequested > 0 ? round1((input.totalScheduled / input.totalRequested) * 100) : 0;
-
-  // Indicador 2: Taxa de absenteísmo nas consultas/procedimentos OCI (%) — Meta < 20%
-  const scheduledPlusAbsences = input.totalScheduled + input.totalAbsences;
-  const absenteeismRate =
-    scheduledPlusAbsences > 0 ? round1((input.totalAbsences / scheduledPlusAbsences) * 100) : 0;
-
-  // Indicador 3: Taxa de sobrecarga / agendamentos acima da capacidade instalada (%) — Meta < 20%
-  const overloadExcess = Math.max(0, input.totalScheduled - input.totalOfferedSlots);
-  const overloadRate =
-    input.totalOfferedSlots > 0
-      ? round1((overloadExcess / input.totalOfferedSlots) * 100)
-      : 0;
-
-  // Indicador 4: Taxa de alcance da meta de produção PAR (%) — Meta > 85%
-  const parAchievementRate =
-    input.totalParPlanned > 0 ? round1((input.totalCompleted / input.totalParPlanned) * 100) : 0;
-
-  return {
-    schedulingRate: {
-      code: 'IND_1',
-      title: 'Taxa de Agendamento OCI',
-      value: schedulingRate,
-      targetText: '> 85%',
-      isWithinTarget: input.totalRequested === 0 ? true : schedulingRate >= 85,
-      numerator: input.totalScheduled,
-      denominator: input.totalRequested,
-      periodicity: 'Mensal',
-    },
-    absenteeismRate: {
-      code: 'IND_2',
-      title: 'Taxa de Absenteísmo OCI',
-      value: absenteeismRate,
-      targetText: '< 20%',
-      isWithinTarget: scheduledPlusAbsences === 0 ? true : absenteeismRate < 20,
-      numerator: input.totalAbsences,
-      denominator: scheduledPlusAbsences,
-      periodicity: 'Mensal',
-    },
-    overloadRate: {
-      code: 'IND_3',
-      title: 'Taxa de Sobrecarga (Acima da Capacidade)',
-      value: overloadRate,
-      targetText: '< 20%',
-      isWithinTarget: input.totalOfferedSlots === 0 ? true : overloadRate < 20,
-      numerator: overloadExcess,
-      denominator: input.totalOfferedSlots,
-      periodicity: 'Mensal',
-    },
-    parAchievementRate: {
-      code: 'IND_4',
-      title: 'Alcance da Meta de Produção PAR',
-      value: parAchievementRate,
-      targetText: '> 85%',
-      isWithinTarget: input.totalParPlanned === 0 ? true : parAchievementRate >= 85,
-      numerator: input.totalCompleted,
-      denominator: input.totalParPlanned,
-      periodicity: 'Trimestral / Mensal',
-    },
-  };
-}
-
-export function isEpisodeLocked(status: string): boolean {
-  return ['FATURADA', 'CANCELADA', 'EXPIRADA', 'NEGADA'].includes(String(status || '').toUpperCase());
-}
-
-export function canManageApacNumber(user: any): boolean {
-  const rawProfile = String(user?.activeProfileName || user?.profileName || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-  const permissions: string[] = Array.isArray(user?.permissions) ? user.permissions : [];
-  return (
-    permissions.includes('admin:access') ||
-    rawProfile.includes('administrador') ||
-    rawProfile.includes('regulador') ||
-    rawProfile.includes('coordenador')
-  );
-}
-
-export interface ParsedApacRangeTxt {
-  unitName: string | null;
-  officeNumber: string | null;
-  sequenceName: string | null;
-  rangeStart: string | null;
-  rangeEnd: string | null;
-  numbers: Array<{ apacNumber: string; numericSequence: string }>;
-}
-
-/**
- * Faz o parse do arquivo .txt oficial da NUPRO/SES-PB de distribuição de numeração APAC-OCI.
- * Extrai metadados do cabeçalho e todos os números (XXXXXXXXXXXX-D) abaixo da linha "faixa de X ate Y".
- */
-export function parseApacRangeTxt(content: string): ParsedApacRangeTxt {
-  const lines = String(content || '')
-    .replace(/^\uFEFF/, '')
-    .split(/\r?\n/)
-    .map((line) => line.trim());
-
-  let unitName: string | null = null;
-  let officeNumber: string | null = null;
-  let sequenceName: string | null = null;
-  let rangeStart: string | null = null;
-  let rangeEnd: string | null = null;
-  let rangeLineIndex = -1;
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (!line) continue;
-
-    const norm = line
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
-
-    if (!unitName && norm.startsWith('unidade:')) {
-      unitName = line.slice(line.indexOf(':') + 1).trim() || null;
-    } else if (!officeNumber && (norm.startsWith('no oficio:') || norm.startsWith('n° oficio:') || norm.startsWith('nº oficio:') || norm.includes('oficio:'))) {
-      officeNumber = line.slice(line.indexOf(':') + 1).trim() || null;
-    } else if (!sequenceName && norm.includes('sequencia distribuida:')) {
-      sequenceName = line.slice(line.indexOf(':') + 1).trim() || null;
-    }
-
-    const faixaMatch = norm.match(/faixa\s+de\s+(\d{8,15})\s+ate\s+(\d{8,15})/);
-    if (faixaMatch) {
-      rangeStart = faixaMatch[1];
-      rangeEnd = faixaMatch[2];
-      rangeLineIndex = i;
-      break;
-    }
-  }
-
-  const startIdx = rangeLineIndex >= 0 ? rangeLineIndex + 1 : 0;
-  const seen = new Set<string>();
-  const numbers: Array<{ apacNumber: string; numericSequence: string }> = [];
-
-  for (let i = startIdx; i < lines.length; i++) {
-    const line = lines[i];
-    const match = line.match(/^(\d{12})-(\d)$/);
-    if (!match) continue;
-    const apacNumber = `${match[1]}-${match[2]}`;
-    if (seen.has(apacNumber)) continue;
-    seen.add(apacNumber);
-    numbers.push({
-      apacNumber,
-      numericSequence: match[1].padStart(12, '0'),
-    });
-  }
-
-  if (!rangeStart && numbers.length > 0) {
-    rangeStart = numbers[0].numericSequence;
-    rangeEnd = numbers[numbers.length - 1].numericSequence;
-  }
-
-  return {
-    unitName,
-    officeNumber,
-    sequenceName,
-    rangeStart,
-    rangeEnd,
-    numbers,
-  };
-}
+export * from './oci-domain.helpers';
 
 @Injectable()
 export class OciService {
+  private readonly catalogService: OciCatalogService;
+  private readonly indicatorsService: OciIndicatorsService;
+  private readonly attachmentService: OciAttachmentService;
+  private readonly apacPoolService: OciApacPoolService;
+
   constructor(
     @Inject(DATABASE_CONNECTION)
     private readonly db: NodePgDatabase<typeof schema>,
     @Optional()
     private readonly storageService?: StorageService,
-  ) {}
-
-  /**
-   * Garante que o catálogo oficial das 35 OCIs esteja populado mesmo antes do seed manual.
-   */
-  async ensureCatalogSeeded(): Promise<void> {
-    const existing = await this.db
-      .select({ id: schema.ociDefinitions.id })
-      .from(schema.ociDefinitions)
-      .limit(1);
-
-    if (existing.length > 0) return;
-
-    const now = new Date().toISOString();
-    for (const item of OCI_CATALOG_35) {
-      const defId = crypto.randomUUID();
-      await this.db.insert(schema.ociDefinitions).values({
-        id: defId,
-        sigtapCode: item.sigtapCode,
-        formattedCode: item.formattedCode,
-        name: item.name,
-        specialtyArea: item.specialtyArea,
-        defaultExecutionScope: item.defaultExecutionScope,
-        slaDays: item.slaDays,
-        apacValidityCompetencies: 2,
-        minAge: item.minAge,
-        maxAge: item.maxAge,
-        genderAllowed: item.genderAllowed,
-        allowedRequestingCbos: item.allowedRequestingCbos,
-        parentOciCodes: item.parentOciCodes,
-        sigtapValue: item.sigtapValue,
-        clinicalCriteria: item.clinicalCriteria,
-        attentionNotes: item.attentionNotes,
-        attachNotes: item.attachNotes,
-        isActive: true,
-        createdAt: now,
-        updatedAt: now,
-      });
-
-      for (let i = 0; i < item.procedures.length; i++) {
-        const p = item.procedures[i];
-        await this.db.insert(schema.ociDefinitionProcedures).values({
-          id: crypto.randomUUID(),
-          ociDefinitionId: defId,
-          sigtapCode: p.sigtapCode,
-          name: formatSemanticOciProcedureName(p.name, item.specialtyArea, p.category),
-          category: p.category,
-          isMandatory: p.isMandatory,
-          maxQuantity: p.maxQuantity ?? 1,
-          sortOrder: i + 1,
-          createdAt: now,
-        });
-      }
-    }
+    @Optional()
+    catalogService?: OciCatalogService,
+    @Optional()
+    indicatorsService?: OciIndicatorsService,
+    @Optional()
+    attachmentService?: OciAttachmentService,
+    @Optional()
+    apacPoolService?: OciApacPoolService,
+  ) {
+    this.catalogService = catalogService ?? new OciCatalogService(db);
+    this.indicatorsService = indicatorsService ?? new OciIndicatorsService(db, this.catalogService);
+    this.attachmentService = attachmentService ?? new OciAttachmentService(db, storageService);
+    this.apacPoolService = apacPoolService ?? new OciApacPoolService(db);
   }
 
-  async listDefinitions(filters?: {
-    specialtyArea?: string;
-    scope?: string;
-    search?: string;
-    onlyActive?: boolean;
-  }) {
-    await this.ensureCatalogSeeded();
+  async ensureCatalogSeeded(): Promise<void> {
+    return this.catalogService.ensureCatalogSeeded();
+  }
 
-    const defs = await this.db
-      .select()
-      .from(schema.ociDefinitions)
-      .orderBy(asc(schema.ociDefinitions.sigtapCode));
-
-    const procs = await this.db
-      .select()
-      .from(schema.ociDefinitionProcedures)
-      .orderBy(asc(schema.ociDefinitionProcedures.sortOrder));
-
-    const procsByDef = new Map<string, typeof procs>();
-    for (const p of procs) {
-      const list = procsByDef.get(p.ociDefinitionId) || [];
-      list.push(p);
-      procsByDef.set(p.ociDefinitionId, list);
-    }
-
-    const searchNorm = (filters?.search || '').trim().toLowerCase();
-
-    return defs
-      .filter((d) => {
-        if (filters?.onlyActive !== false && !d.isActive) return false;
-        if (filters?.specialtyArea && d.specialtyArea !== filters.specialtyArea) return false;
-        if (filters?.scope && d.defaultExecutionScope !== filters.scope) return false;
-        if (
-          searchNorm &&
-          !d.name.toLowerCase().includes(searchNorm) &&
-          !d.sigtapCode.includes(searchNorm) &&
-          !d.formattedCode.toLowerCase().includes(searchNorm)
-        ) {
-          return false;
-        }
-        return true;
-      })
-      .map((d) => ({
-        ...d,
-        procedures: (procsByDef.get(d.id) || []).map((p) => ({
-          ...p,
-          name: formatSemanticOciProcedureName(p.name, d.specialtyArea, p.category),
-        })),
-      }));
+  async listDefinitions(filters?: Parameters<OciCatalogService['listDefinitions']>[0]) {
+    return this.catalogService.listDefinitions(filters);
   }
 
   async updateDefinitionScope(user: any, id: string, dto: UpdateOciDefinitionScopeDto) {
-    const profileName = user?.activeProfileName || '';
-    const isAdmin = Boolean(user?.permissions?.includes('admin:access') || profileName === 'Administrador');
-    if (!isAdmin) {
-      throw new ForbiddenException('Apenas Administradores podem alterar o escopo de execução das OCIs.');
-    }
-
-    const [existing] = await this.db
-      .select()
-      .from(schema.ociDefinitions)
-      .where(eq(schema.ociDefinitions.id, id))
-      .limit(1);
-
-    if (!existing) {
-      throw new NotFoundException('Definição de OCI não encontrada.');
-    }
-
-    const [updated] = await this.db
-      .update(schema.ociDefinitions)
-      .set({
-        defaultExecutionScope: dto.defaultExecutionScope,
-        ...(typeof dto.isActive === 'boolean' ? { isActive: dto.isActive } : {}),
-        updatedAt: new Date().toISOString(),
-      })
-      .where(eq(schema.ociDefinitions.id, id))
-      .returning();
-
-    return updated;
+    return this.catalogService.updateDefinitionScope(user, id, dto);
   }
 
   async createEpisode(user: any, dto: CreateOciEpisodeDto) {
@@ -622,7 +213,7 @@ export class OciService {
 
     // Alocação automática de número APAC oficial (somente para OCIs de execução MUNICIPAL)
     if (executionScope === 'MUNICIPAL') {
-      await this.tryAllocateNextApacNumber(episodeId, user.id || user.userId);
+      await this.apacPoolService.tryAllocateNextApacNumber(episodeId, user.id || user.userId);
     }
 
     return this.getEpisodeById(episodeId);
@@ -949,7 +540,7 @@ export class OciService {
 
     const incomingApac = dto.apacNumber?.trim();
     if (incomingApac && incomingApac !== (ep.apacNumber || '').trim()) {
-      await this.assignSpecificApacNumberInternal(user, ep, incomingApac);
+      await this.apacPoolService.assignSpecificApacNumberInternal(user, ep, incomingApac);
     }
 
     const [def] = await this.db
@@ -1701,376 +1292,18 @@ export class OciService {
   /**
    * Lista Metas PAR cadastradas por competência (AAAA-MM).
    */
+
   async listParTargets(competency?: string) {
-    await this.ensureCatalogSeeded();
-    const cleanComp =
-      competency && /^\d{4}-\d{2}$/.test(competency.trim())
-        ? competency.trim()
-        : `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
-
-    const [defs, targets] = await Promise.all([
-      this.db
-        .select()
-        .from(schema.ociDefinitions)
-        .orderBy(asc(schema.ociDefinitions.sigtapCode)),
-      this.db
-        .select()
-        .from(schema.ociParTargets)
-        .where(eq(schema.ociParTargets.competency, cleanComp)),
-    ]);
-
-    const targetMap = new Map(targets.map((t) => [t.ociDefinitionId, t]));
-
-    // Ordena as OCIs Municipais primeiro para agilizar gestão de São Bento
-    const sortedDefs = [...defs].sort((a, b) => {
-      if (a.defaultExecutionScope !== b.defaultExecutionScope) {
-        return a.defaultExecutionScope === 'MUNICIPAL' ? -1 : 1;
-      }
-      return a.sigtapCode.localeCompare(b.sigtapCode);
-    });
-
-    return {
-      competency: cleanComp,
-      items: sortedDefs.map((d) => {
-        const t = targetMap.get(d.id);
-        return {
-          ociDefinitionId: d.id,
-          sigtapCode: d.sigtapCode,
-          formattedCode: d.formattedCode,
-          name: d.name,
-          specialtyArea: d.specialtyArea,
-          defaultExecutionScope: d.defaultExecutionScope,
-          sigtapValue: d.sigtapValue,
-          targetId: t?.id || null,
-          competency: cleanComp,
-          plannedQuantity: t?.plannedQuantity ?? 0,
-          offeredSlots: t?.offeredSlots ?? 0,
-          plannedBudget: t?.plannedBudget ?? '0.00',
-          notes: t?.notes ?? null,
-        };
-      }),
-    };
+    return this.indicatorsService.listParTargets(competency);
   }
 
-  /**
-   * Cadastra ou atualiza a Meta PAR e Capacidade Ofertada de uma OCI para uma competência.
-   */
   async upsertParTarget(user: any, dto: UpsertOciParTargetDto) {
-    if (!/^\d{4}-\d{2}$/.test((dto.competency || '').trim())) {
-      throw new BadRequestException('Competência inválida. Utilize o formato AAAA-MM.');
-    }
-
-    const [def] = await this.db
-      .select()
-      .from(schema.ociDefinitions)
-      .where(eq(schema.ociDefinitions.id, dto.ociDefinitionId))
-      .limit(1);
-
-    if (!def) {
-      throw new NotFoundException('Definição de OCI não encontrada.');
-    }
-
-    const cleanComp = dto.competency.trim();
-    const nowIso = new Date().toISOString();
-    const unitVal = parseFloat(String(def.sigtapValue || '0')) || 0;
-    const computedBudget =
-      dto.plannedBudget !== undefined
-        ? dto.plannedBudget
-        : (unitVal * dto.plannedQuantity).toFixed(2);
-
-    const [existing] = await this.db
-      .select()
-      .from(schema.ociParTargets)
-      .where(
-        and(
-          eq(schema.ociParTargets.ociDefinitionId, dto.ociDefinitionId),
-          eq(schema.ociParTargets.competency, cleanComp),
-        ),
-      )
-      .limit(1);
-
-    if (existing) {
-      const [updated] = await this.db
-        .update(schema.ociParTargets)
-        .set({
-          plannedQuantity: dto.plannedQuantity,
-          offeredSlots: dto.offeredSlots,
-          plannedBudget: computedBudget,
-          notes: dto.notes?.trim() || null,
-          updatedAt: nowIso,
-        })
-        .where(eq(schema.ociParTargets.id, existing.id))
-        .returning();
-      return updated;
-    }
-
-    const [created] = await this.db
-      .insert(schema.ociParTargets)
-      .values({
-        id: crypto.randomUUID(),
-        ociDefinitionId: dto.ociDefinitionId,
-        competency: cleanComp,
-        plannedQuantity: dto.plannedQuantity,
-        offeredSlots: dto.offeredSlots,
-        plannedBudget: computedBudget,
-        notes: dto.notes?.trim() || null,
-        createdByUserId: user?.id || user?.userId || null,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      })
-      .returning();
-
-    return created;
+    return this.indicatorsService.upsertParTarget(user, dto);
   }
 
-  /**
-   * Dashboard dos 4 Indicadores Oficiais SES/PB (PMAE) + Lead Time (30d/60d) + Desfechos.
-   */
-  async getPmaeIndicators(filters?: {
-    competency?: string;
-    executionScope?: string;
-    specialtyArea?: string;
-  }) {
-    await this.ensureCatalogSeeded();
-    const cleanComp =
-      filters?.competency && /^\d{4}-\d{2}$/.test(filters.competency.trim())
-        ? filters.competency.trim()
-        : `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
-
-    const [defs, allEpisodes, allItems, targets] = await Promise.all([
-      this.db.select().from(schema.ociDefinitions),
-      this.db.select().from(schema.ociEpisodes),
-      this.db.select().from(schema.ociEpisodeItems),
-      this.db
-        .select()
-        .from(schema.ociParTargets)
-        .where(eq(schema.ociParTargets.competency, cleanComp)),
-    ]);
-
-    const defMap = new Map(defs.map((d) => [d.id, d]));
-    const targetMap = new Map(targets.map((t) => [t.ociDefinitionId, t]));
-    const itemsByEp = new Map<string, typeof allItems>();
-    for (const it of allItems) {
-      const list = itemsByEp.get(it.episodeId) || [];
-      list.push(it);
-      itemsByEp.set(it.episodeId, list);
-    }
-
-    // Filtra episódios criados ou concluídos/faturados na competência selecionada
-    const filteredEpisodes = allEpisodes.filter((ep) => {
-      const def = defMap.get(ep.ociDefinitionId);
-      if (filters?.executionScope && ep.executionScope !== filters.executionScope) return false;
-      if (filters?.specialtyArea && def?.specialtyArea !== filters.specialtyArea) return false;
-      const inComp =
-        ep.createdAt.startsWith(cleanComp) ||
-        (ep.concludedAt && ep.concludedAt.startsWith(cleanComp)) ||
-        ep.billingCompetency === cleanComp ||
-        ep.apacStartCompetency === cleanComp;
-      return inComp;
-    });
-
-    const filteredTargets = targets.filter((t) => {
-      const def = defMap.get(t.ociDefinitionId);
-      if (!def) return false;
-      if (filters?.executionScope && def.defaultExecutionScope !== filters.executionScope) {
-        return false;
-      }
-      if (filters?.specialtyArea && def.specialtyArea !== filters.specialtyArea) return false;
-      return true;
-    });
-
-    const scheduledStatuses = new Set([
-      'EM_EXECUCAO',
-      'AGUARDANDO_EXAMES',
-      'AGUARDANDO_RETORNO',
-      'CONCLUIDA',
-      'PRONTA_FATURAMENTO',
-      'FATURADA',
-    ]);
-    const completedStatuses = new Set(['CONCLUIDA', 'PRONTA_FATURAMENTO', 'FATURADA']);
-
-    let totalRequested = 0;
-    let totalScheduled = 0;
-    let totalAbsences = 0;
-    let totalCompleted = 0;
-    let municipalCount = 0;
-    let regionalCount = 0;
-
-    const leadTimesAll: number[] = [];
-    const leadTimesOnco: number[] = [];
-    const leadTimesOther: number[] = [];
-    let withinSlaCount = 0;
-
-    const outcomes: Record<string, number> = {
-      ALTA_APS: 0,
-      PROGRESSAO_OCI: 0,
-      CIRURGICO: 0,
-      PARAIBA_CONTRA_CANCER: 0,
-      AMBULATORIO_ESPECIALIZADO: 0,
-      OUTRO: 0,
-    };
-
-    const byDefStats = new Map<
-      string,
-      {
-        requested: number;
-        scheduled: number;
-        absences: number;
-        completed: number;
-        leadDays: number[];
-      }
-    >();
-
-    for (const ep of filteredEpisodes) {
-      const def = defMap.get(ep.ociDefinitionId);
-      const epItems = itemsByEp.get(ep.id) || [];
-      const hasScheduledItem = epItems.some(
-        (i) => i.status === 'AGENDADO' || i.status === 'REALIZADO',
-      );
-      const epAbsences = epItems.reduce((acc, i) => acc + (i.absenceCount || 0), 0);
-
-      totalRequested++;
-      if (ep.executionScope === 'MUNICIPAL') municipalCount++;
-      else regionalCount++;
-
-      const isScheduled = scheduledStatuses.has(ep.status) || hasScheduledItem;
-      if (isScheduled) totalScheduled++;
-      totalAbsences += epAbsences;
-
-      const isCompleted = completedStatuses.has(ep.status);
-      if (isCompleted) totalCompleted++;
-
-      if (ep.outcomeType && outcomes[ep.outcomeType] !== undefined) {
-        outcomes[ep.outcomeType]++;
-      }
-
-      const bucket = byDefStats.get(ep.ociDefinitionId) || {
-        requested: 0,
-        scheduled: 0,
-        absences: 0,
-        completed: 0,
-        leadDays: [],
-      };
-      bucket.requested++;
-      if (isScheduled) bucket.scheduled++;
-      bucket.absences += epAbsences;
-      if (isCompleted) bucket.completed++;
-
-      if (isCompleted && ep.concludedAt) {
-        const diffDays = Math.max(
-          0,
-          Math.round(
-            (new Date(ep.concludedAt).getTime() - new Date(ep.createdAt).getTime()) /
-              (1000 * 60 * 60 * 24),
-          ),
-        );
-        leadTimesAll.push(diffDays);
-        bucket.leadDays.push(diffDays);
-        const slaLimit = def?.slaDays || 60;
-        if (diffDays <= slaLimit) withinSlaCount++;
-        if (def?.specialtyArea === 'ONCOLOGIA') leadTimesOnco.push(diffDays);
-        else leadTimesOther.push(diffDays);
-      }
-
-      byDefStats.set(ep.ociDefinitionId, bucket);
-    }
-
-    const totalParPlanned = filteredTargets.reduce((acc, t) => acc + (t.plannedQuantity || 0), 0);
-    const totalOfferedSlots = filteredTargets.reduce((acc, t) => acc + (t.offeredSlots || 0), 0);
-
-    const indicators = calculatePmaeIndicators({
-      totalRequested,
-      totalScheduled,
-      totalAbsences,
-      totalCompleted,
-      totalParPlanned,
-      totalOfferedSlots,
-    });
-
-    const avg = (arr: number[]) =>
-      arr.length > 0 ? Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10 : 0;
-
-    // Monta breakdown por OCI (todas que possuem episódio OU meta PAR na competência + as 3 municipais)
-    const breakdownDefIds = new Set<string>([
-      ...byDefStats.keys(),
-      ...filteredTargets.map((t) => t.ociDefinitionId),
-      ...defs
-        .filter(
-          (d) =>
-            d.defaultExecutionScope === 'MUNICIPAL' &&
-            (!filters?.executionScope || d.defaultExecutionScope === filters.executionScope) &&
-            (!filters?.specialtyArea || d.specialtyArea === filters.specialtyArea),
-        )
-        .map((d) => d.id),
-    ]);
-
-    const byOci = Array.from(breakdownDefIds)
-      .map((defId) => {
-        const def = defMap.get(defId);
-        if (!def) return null;
-        const st = byDefStats.get(defId) || {
-          requested: 0,
-          scheduled: 0,
-          absences: 0,
-          completed: 0,
-          leadDays: [],
-        };
-        const target = targetMap.get(defId);
-        const planned = target?.plannedQuantity ?? 0;
-        const offered = target?.offeredSlots ?? 0;
-        const parPct = planned > 0 ? Math.round((st.completed / planned) * 1000) / 10 : 0;
-
-        return {
-          ociDefinitionId: def.id,
-          formattedCode: def.formattedCode,
-          name: def.name,
-          specialtyArea: def.specialtyArea,
-          executionScope: def.defaultExecutionScope,
-          slaDays: def.slaDays,
-          requested: st.requested,
-          scheduled: st.scheduled,
-          absences: st.absences,
-          completed: st.completed,
-          plannedQuantity: planned,
-          offeredSlots: offered,
-          parAchievementPct: parPct,
-          avgLeadTimeDays: avg(st.leadDays),
-        };
-      })
-      .filter(Boolean)
-      .sort((a: any, b: any) => {
-        if (a.executionScope !== b.executionScope) {
-          return a.executionScope === 'MUNICIPAL' ? -1 : 1;
-        }
-        return a.formattedCode.localeCompare(b.formattedCode);
-      });
-
-    return {
-      competency: cleanComp,
-      indicators,
-      leadTime: {
-        overallAvgDays: avg(leadTimesAll),
-        oncologyAvgDays: avg(leadTimesOnco),
-        otherSpecialtiesAvgDays: avg(leadTimesOther),
-        withinSlaRate:
-          leadTimesAll.length > 0
-            ? Math.round((withinSlaCount / leadTimesAll.length) * 1000) / 10
-            : 100,
-        concludedCount: leadTimesAll.length,
-      },
-      scopeBreakdown: {
-        municipal: municipalCount,
-        regional: regionalCount,
-        total: totalRequested,
-      },
-      outcomes,
-      byOci,
-    };
+  async getPmaeIndicators(filters?: Parameters<OciIndicatorsService['getPmaeIndicators']>[0]) {
+    return this.indicatorsService.getPmaeIndicators(filters);
   }
-
-  // ============================================================================
-  // EDIÇÃO DE EPISÓDIO OCI
-  // ============================================================================
 
   async updateEpisode(user: any, id: string, dto: UpdateOciEpisodeDto) {
     const [ep] = await this.db
@@ -2097,9 +1330,9 @@ export class OciService {
             'Apenas Regulador, Coordenador de Unidade ou Administrador pode alterar o número da APAC.',
           );
         }
-        await this.releaseApacNumberForEpisode(ep.id, ep.apacNumber);
+        await this.apacPoolService.releaseApacNumberForEpisode(ep.id, ep.apacNumber);
       } else {
-        await this.assignSpecificApacNumberInternal(user, ep, incomingApac);
+        await this.apacPoolService.assignSpecificApacNumberInternal(user, ep, incomingApac);
       }
     }
 
@@ -2197,7 +1430,7 @@ export class OciService {
     const isPrimary = dto.isPrimary === true || existingAuths.length === 0;
 
     if (incomingApac && incomingApac !== (ep.apacNumber || '').trim()) {
-      await this.assignSpecificApacNumberInternal(user, ep, incomingApac);
+      await this.apacPoolService.assignSpecificApacNumberInternal(user, ep, incomingApac);
     }
 
     // Se já existia autorização legada diretamente na OCI e esta é a 1ª na nova tabela,
@@ -2325,486 +1558,37 @@ export class OciService {
   // ANEXOS DE EPISÓDIOS OCI (S3 / StorageService)
   // ============================================================================
 
+
   async uploadEpisodeAttachment(
     user: any,
     episodeId: string,
     file: Express.Multer.File,
     dto: UploadOciAttachmentDto,
   ) {
-    if (!file) {
-      throw new BadRequestException('Nenhum arquivo enviado.');
-    }
-    const allowedMimes = [
-      'application/pdf',
-      'image/jpeg',
-      'image/jpg',
-      'image/png',
-      'image/webp',
-    ];
-    if (!allowedMimes.includes((file.mimetype || '').toLowerCase())) {
-      throw new BadRequestException(
-        'Tipo de arquivo não suportado. Envie PDF, JPG, PNG ou WebP.',
-      );
-    }
-    if (file.size > 15 * 1024 * 1024) {
-      throw new BadRequestException('O arquivo excede o limite máximo de 15 MB.');
-    }
-
-    const [ep] = await this.db
-      .select()
-      .from(schema.ociEpisodes)
-      .where(eq(schema.ociEpisodes.id, episodeId))
-      .limit(1);
-
-    if (!ep) {
-      throw new NotFoundException('Episódio OCI não encontrado.');
-    }
-    if (isEpisodeLocked(ep.status)) {
-      throw new BadRequestException(
-        `Não é possível anexar arquivos em uma OCI com status "${ep.status}".`,
-      );
-    }
-    if (!this.storageService) {
-      throw new BadRequestException('Serviço de armazenamento indisponível.');
-    }
-
-    const storageKey = await this.storageService.uploadFile(file, ep.patientId);
-    const nowIso = new Date().toISOString();
-
-    const [created] = await this.db
-      .insert(schema.ociEpisodeAttachments)
-      .values({
-        id: crypto.randomUUID(),
-        episodeId,
-        fileName: file.originalname || 'anexo',
-        storageKey,
-        mimeType: file.mimetype || 'application/octet-stream',
-        fileSize: file.size || 0,
-        category: dto.category || 'OUTRO',
-        description: dto.description?.trim() || null,
-        uploadedByUserId: user.id || user.userId,
-        createdAt: nowIso,
-      })
-      .returning();
-
-    return created;
+    return this.attachmentService.uploadEpisodeAttachment(user, episodeId, file, dto);
   }
 
   async getEpisodeAttachmentFile(episodeId: string, attachmentId: string) {
-    const [att] = await this.db
-      .select()
-      .from(schema.ociEpisodeAttachments)
-      .where(
-        and(
-          eq(schema.ociEpisodeAttachments.id, attachmentId),
-          eq(schema.ociEpisodeAttachments.episodeId, episodeId),
-        ),
-      )
-      .limit(1);
-
-    if (!att) {
-      throw new NotFoundException('Anexo da OCI não encontrado.');
-    }
-    if (!this.storageService) {
-      throw new BadRequestException('Serviço de armazenamento indisponível.');
-    }
-
-    const fileData = await this.storageService.getFileStream(att.storageKey);
-    return {
-      stream: fileData.stream,
-      mimeType: att.mimeType || fileData.mimeType || 'application/octet-stream',
-      fileName: att.fileName || fileData.name || 'anexo',
-    };
+    return this.attachmentService.getEpisodeAttachmentFile(episodeId, attachmentId);
   }
 
   async deleteEpisodeAttachment(user: any, episodeId: string, attachmentId: string) {
-    const [ep] = await this.db
-      .select()
-      .from(schema.ociEpisodes)
-      .where(eq(schema.ociEpisodes.id, episodeId))
-      .limit(1);
-
-    if (!ep) {
-      throw new NotFoundException('Episódio OCI não encontrado.');
-    }
-    if (isEpisodeLocked(ep.status)) {
-      throw new BadRequestException(
-        `Não é possível excluir anexos de uma OCI com status "${ep.status}".`,
-      );
-    }
-
-    const [att] = await this.db
-      .select()
-      .from(schema.ociEpisodeAttachments)
-      .where(
-        and(
-          eq(schema.ociEpisodeAttachments.id, attachmentId),
-          eq(schema.ociEpisodeAttachments.episodeId, episodeId),
-        ),
-      )
-      .limit(1);
-
-    if (!att) {
-      throw new NotFoundException('Anexo da OCI não encontrado.');
-    }
-
-    const userId = user.id || user.userId;
-    if (att.uploadedByUserId && att.uploadedByUserId !== userId && !canManageApacNumber(user)) {
-      throw new ForbiddenException(
-        'Apenas quem enviou o anexo, Regulador, Coordenador ou Administrador pode excluí-lo.',
-      );
-    }
-
-    await this.db
-      .delete(schema.ociEpisodeAttachments)
-      .where(eq(schema.ociEpisodeAttachments.id, attachmentId));
-
-    return { deleted: true, id: attachmentId };
-  }
-
-  // ============================================================================
-  // GESTÃO DE NUMERAÇÃO OFICIAL APAC-OCI (POOL + IMPORTAÇÃO .TXT)
-  // ============================================================================
-
-  private async tryAllocateNextApacNumber(
-    episodeId: string,
-    userId?: string,
-  ): Promise<string | null> {
-    try {
-      const result = await this.db.execute(sql`
-        SELECT id, apac_number
-        FROM oci_apac_numbers
-        WHERE status = 'DISPONIVEL'
-        ORDER BY numeric_sequence ASC
-        LIMIT 1
-        FOR UPDATE SKIP LOCKED
-      `);
-      const row = (result as any)?.rows?.[0];
-      if (!row?.id || !row?.apac_number) {
-        return null;
-      }
-
-      const nowIso = new Date().toISOString();
-      await this.db
-        .update(schema.ociApacNumbers)
-        .set({
-          status: 'EM_USO',
-          episodeId,
-          assignedByUserId: userId || null,
-          assignedAt: nowIso,
-        })
-        .where(eq(schema.ociApacNumbers.id, row.id));
-
-      await this.db
-        .update(schema.ociEpisodes)
-        .set({
-          apacNumber: row.apac_number,
-          updatedAt: nowIso,
-        })
-        .where(eq(schema.ociEpisodes.id, episodeId));
-
-      return row.apac_number;
-    } catch {
-      return null;
-    }
-  }
-
-  private async releaseApacNumberForEpisode(episodeId: string, oldApacNumber?: string | null) {
-    if (!oldApacNumber) return;
-    await this.db
-      .update(schema.ociApacNumbers)
-      .set({
-        status: 'DISPONIVEL',
-        episodeId: null,
-        assignedByUserId: null,
-        assignedAt: null,
-      })
-      .where(
-        and(
-          eq(schema.ociApacNumbers.apacNumber, oldApacNumber.trim()),
-          eq(schema.ociApacNumbers.episodeId, episodeId),
-        ),
-      );
-  }
-
-  private async assignSpecificApacNumberInternal(
-    user: any,
-    ep: typeof schema.ociEpisodes.$inferSelect,
-    newApacNumber: string,
-  ): Promise<string> {
-    if (!canManageApacNumber(user)) {
-      throw new ForbiddenException(
-        'Apenas Regulador, Coordenador de Unidade ou Administrador pode alterar o número da APAC.',
-      );
-    }
-
-    const cleanNumber = newApacNumber.trim();
-    if (!cleanNumber) {
-      throw new BadRequestException('Informe um número de APAC válido.');
-    }
-
-    // Verifica se o número já está em uso em OUTRA OCI ativa ou faturada
-    const conflictingEpisodes = await this.db
-      .select({ id: schema.ociEpisodes.id, protocolNumber: schema.ociEpisodes.protocolNumber })
-      .from(schema.ociEpisodes)
-      .where(
-        and(
-          eq(schema.ociEpisodes.apacNumber, cleanNumber),
-          ne(schema.ociEpisodes.id, ep.id),
-        ),
-      )
-      .limit(1);
-
-    if (conflictingEpisodes.length > 0) {
-      throw new BadRequestException(
-        `O número de APAC "${cleanNumber}" já está em uso na OCI ${conflictingEpisodes[0].protocolNumber}.`,
-      );
-    }
-
-    const [poolEntry] = await this.db
-      .select()
-      .from(schema.ociApacNumbers)
-      .where(eq(schema.ociApacNumbers.apacNumber, cleanNumber))
-      .limit(1);
-
-    if (poolEntry && poolEntry.status === 'EM_USO' && poolEntry.episodeId && poolEntry.episodeId !== ep.id) {
-      throw new BadRequestException(
-        `O número de APAC "${cleanNumber}" já está vinculado a outra OCI na faixa oficial.`,
-      );
-    }
-
-    // Libera o número anterior de volta para DISPONIVEL (se pertencia à faixa)
-    if (ep.apacNumber && ep.apacNumber.trim() !== cleanNumber) {
-      await this.releaseApacNumberForEpisode(ep.id, ep.apacNumber);
-    }
-
-    // Marca o novo número como EM_USO se ele existir na faixa importada
-    if (poolEntry) {
-      await this.db
-        .update(schema.ociApacNumbers)
-        .set({
-          status: 'EM_USO',
-          episodeId: ep.id,
-          assignedByUserId: user.id || user.userId || null,
-          assignedAt: new Date().toISOString(),
-        })
-        .where(eq(schema.ociApacNumbers.id, poolEntry.id));
-    }
-
-    return cleanNumber;
+    return this.attachmentService.deleteEpisodeAttachment(user, episodeId, attachmentId);
   }
 
   async assignEpisodeApacNumber(user: any, episodeId: string, dto: AssignOciApacNumberDto) {
-    if (!canManageApacNumber(user)) {
-      throw new ForbiddenException(
-        'Apenas Regulador, Coordenador de Unidade ou Administrador pode atribuir ou alterar o número da APAC.',
-      );
-    }
-
-    const [ep] = await this.db
-      .select()
-      .from(schema.ociEpisodes)
-      .where(eq(schema.ociEpisodes.id, episodeId))
-      .limit(1);
-
-    if (!ep) {
-      throw new NotFoundException('Episódio OCI não encontrado.');
-    }
-    if (isEpisodeLocked(ep.status)) {
-      throw new BadRequestException(
-        `Não é possível alterar o número da APAC de uma OCI com status "${ep.status}".`,
-      );
-    }
-
-    const requested = dto.apacNumber?.trim();
-    if (!requested) {
-      if (ep.apacNumber) {
-        throw new BadRequestException(
-          'Esta OCI já possui número de APAC. Informe o novo número desejado para substituí-lo.',
-        );
-      }
-      const allocated = await this.tryAllocateNextApacNumber(episodeId, user.id || user.userId);
-      if (!allocated) {
-        throw new BadRequestException(
-          'Não há números de APAC disponíveis na faixa. Importe um arquivo .txt de faixa na aba Numeração APAC.',
-        );
-      }
-      return this.getEpisodeById(episodeId);
-    }
-
-    const validated = await this.assignSpecificApacNumberInternal(user, ep, requested);
-    await this.db
-      .update(schema.ociEpisodes)
-      .set({
-        apacNumber: validated,
-        updatedAt: new Date().toISOString(),
-      })
-      .where(eq(schema.ociEpisodes.id, episodeId));
-
+    await this.apacPoolService.assignEpisodeApacNumber(user, episodeId, dto);
     return this.getEpisodeById(episodeId);
   }
 
   async importApacRangeTxt(user: any, file: Express.Multer.File) {
-    if (!canManageApacNumber(user)) {
-      throw new ForbiddenException(
-        'Apenas Regulador, Coordenador de Unidade ou Administrador pode importar faixas de numeração APAC.',
-      );
-    }
-    if (!file || !file.buffer) {
-      throw new BadRequestException('Nenhum arquivo .txt enviado.');
-    }
-
-    const text = file.buffer.toString('utf-8');
-    const parsed = parseApacRangeTxt(text);
-
-    if (parsed.numbers.length === 0) {
-      throw new BadRequestException(
-        'Nenhum número de APAC válido (formato XXXXXXXXXXXX-D) foi encontrado abaixo da linha de faixa.',
-      );
-    }
-
-    const nowIso = new Date().toISOString();
-    const batchId = crypto.randomUUID();
-    const userId = user.id || user.userId || null;
-
-    await this.db.insert(schema.ociApacBatches).values({
-      id: batchId,
-      unitName: parsed.unitName,
-      officeNumber: parsed.officeNumber,
-      sequenceName: parsed.sequenceName,
-      rangeStart: parsed.rangeStart,
-      rangeEnd: parsed.rangeEnd,
-      totalCount: parsed.numbers.length,
-      sourceFilename: file.originalname || 'faixa-apac.txt',
-      importedByUserId: userId,
-      createdAt: nowIso,
-    });
-
-    // Verifica quais números já existiam para reportar contagem exata
-    const allCodes = parsed.numbers.map((n) => n.apacNumber);
-    const existingRows = await this.db
-      .select({ apacNumber: schema.ociApacNumbers.apacNumber })
-      .from(schema.ociApacNumbers)
-      .where(inArray(schema.ociApacNumbers.apacNumber, allCodes));
-    const existingSet = new Set(existingRows.map((r) => r.apacNumber));
-
-    const toInsert = parsed.numbers
-      .filter((n) => !existingSet.has(n.apacNumber))
-      .map((n) => ({
-        id: crypto.randomUUID(),
-        batchId,
-        apacNumber: n.apacNumber,
-        numericSequence: n.numericSequence,
-        status: 'DISPONIVEL',
-        episodeId: null,
-        assignedByUserId: null,
-        assignedAt: null,
-        createdAt: nowIso,
-      }));
-
-    if (toInsert.length > 0) {
-      // Insere em lotes de 200 para eficiência
-      for (let i = 0; i < toInsert.length; i += 200) {
-        await this.db
-          .insert(schema.ociApacNumbers)
-          .values(toInsert.slice(i, i + 200))
-          .onConflictDoNothing();
-      }
-    }
-
-    return {
-      batchId,
-      unitName: parsed.unitName,
-      officeNumber: parsed.officeNumber,
-      sequenceName: parsed.sequenceName,
-      rangeStart: parsed.rangeStart,
-      rangeEnd: parsed.rangeEnd,
-      totalFound: parsed.numbers.length,
-      insertedCount: toInsert.length,
-      skippedCount: existingSet.size,
-    };
+    return this.apacPoolService.importApacRangeTxt(user, file);
   }
 
-  async listApacNumbers(user: any, filters?: { status?: string; search?: string; limit?: number }) {
-    if (!canManageApacNumber(user)) {
-      throw new ForbiddenException(
-        'Apenas Regulador, Coordenador de Unidade ou Administrador pode consultar a faixa de numeração APAC.',
-      );
-    }
-
-    const [batches, allNumbers] = await Promise.all([
-      this.db
-        .select()
-        .from(schema.ociApacBatches)
-        .orderBy(desc(schema.ociApacBatches.createdAt)),
-      this.db
-        .select()
-        .from(schema.ociApacNumbers)
-        .orderBy(asc(schema.ociApacNumbers.numericSequence)),
-    ]);
-
-    const summary = {
-      total: allNumbers.length,
-      available: allNumbers.filter((n) => n.status === 'DISPONIVEL').length,
-      inUse: allNumbers.filter((n) => n.status === 'EM_USO').length,
-      cancelled: allNumbers.filter((n) => n.status === 'CANCELADA').length,
-      batchesCount: batches.length,
-    };
-
-    const searchNorm = (filters?.search || '').trim().toLowerCase();
-    let filtered = allNumbers;
-    if (filters?.status && filters.status !== 'ALL') {
-      filtered = filtered.filter((n) => n.status === filters.status);
-    }
-    if (searchNorm) {
-      filtered = filtered.filter(
-        (n) =>
-          n.apacNumber.toLowerCase().includes(searchNorm) ||
-          n.numericSequence.toLowerCase().includes(searchNorm),
-      );
-    }
-
-    const limit = Math.min(Math.max(filters?.limit || 100, 1), 600);
-    const sliced = filtered.slice(0, limit);
-
-    const epIds = [...new Set(sliced.map((n) => n.episodeId).filter(Boolean) as string[])];
-    const episodesMap = new Map<string, { id: string; protocolNumber: string; status: string; patientName: string | null }>();
-
-    if (epIds.length > 0) {
-      const eps = await this.db
-        .select()
-        .from(schema.ociEpisodes)
-        .where(inArray(schema.ociEpisodes.id, epIds));
-      const pIds = [...new Set(eps.map((e) => e.patientId))];
-      const pats = pIds.length
-        ? await this.db.select().from(schema.patients).where(inArray(schema.patients.id, pIds))
-        : [];
-      const patMap = new Map(pats.map((p) => [p.id, p.name]));
-      for (const e of eps) {
-        episodesMap.set(e.id, {
-          id: e.id,
-          protocolNumber: e.protocolNumber,
-          status: e.status,
-          patientName: patMap.get(e.patientId) || null,
-        });
-      }
-    }
-
-    return {
-      summary,
-      batches,
-      items: sliced.map((n) => ({
-        ...n,
-        episode: n.episodeId ? episodesMap.get(n.episodeId) || null : null,
-      })),
-    };
+  async listApacNumbers(user: any, filters?: Parameters<OciApacPoolService['listApacNumbers']>[1]) {
+    return this.apacPoolService.listApacNumbers(user, filters);
   }
 
-  /**
-   * Exclusão definitiva de uma OCI e todos os dados vinculados (exclusivo Administrador).
-   * Bloqueia OCIs já faturadas ou concluídas/encerradas; libera vagas agendadas e devolve
-   * o número de APAC para a lista de disponíveis.
-   */
   async deleteEpisode(user: any, id: string) {
     const rawProfile = String(user?.activeProfileName || user?.profileName || '')
       .normalize('NFD')
