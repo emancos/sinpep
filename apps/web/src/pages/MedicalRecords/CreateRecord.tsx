@@ -1,4 +1,6 @@
 import React, { useState, useMemo } from 'react';
+import { Step1Anamnesis } from './create-record/Step1Anamnesis';
+import { Step3Review } from './create-record/Step3Review';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useCreateMedicalRecord } from '../../hooks/useMedicalRecords';
 import { usePatient } from '../../hooks/usePatients';
@@ -6,7 +8,7 @@ import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import axios from 'axios';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useDoctors } from '../../hooks/useDoctors';
-import { X, Loader2, Upload, Plus, Trash2, ArrowLeft, Activity, Search, CheckCircle2, ChevronRight, Building2 } from 'lucide-react';
+import { X, Loader2, Upload, Plus, Trash2, ArrowLeft, Activity, Search, ChevronRight, Building2 } from 'lucide-react';
 import { toast } from 'sonner';
 import imageCompression from 'browser-image-compression';
 import { MedicationSelect } from './MedicationSelect';
@@ -14,7 +16,6 @@ import { PrescriptionPrintModal } from '../../components/PrescriptionPrintModal'
 import { MedicalCertificateModal } from '../../components/MedicalCertificateModal';
 import { MedicalReportModal } from '../../components/MedicalReportModal';
 import { ApacReportModal } from '../../components/ApacReportModal';
-import { MedicalDocumentDropdown } from '../../components/MedicalDocumentDropdown';
 import { StickyClinicalHeader } from './StickyClinicalHeader';
 import { ClinicalHistoryDrawer } from './ClinicalHistoryDrawer';
 import { resolveExecutingUnit } from '../../utils/executingUnit';
@@ -580,202 +581,16 @@ export const CreateRecord: React.FC = () => {
         
         {/* STEP 1: ANAMNESE */}
         {currentStep === 1 && (
-          <div className="bg-white dark:bg-slate-800 rounded-lg shadow-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
-            <div className="p-6 border-b border-slate-200 dark:border-slate-700 flex justify-between items-center bg-slate-50/50 dark:bg-slate-800/50">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900 dark:text-white">Revisão da Anamnese</h2>
-                <p className="text-sm text-slate-500 dark:text-slate-400">Confirme verbalmente os dados com o paciente.</p>
-              </div>
-              {hasAnamnesis && (
-                <button 
-                  type="button"
-                  onClick={() => setIsAnamnesisEditing(!isAnamnesisEditing)}
-                  className={`px-4 py-2 rounded-md text-sm font-semibold transition-colors ${isAnamnesisEditing ? 'bg-slate-200 text-slate-700 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-200' : 'bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-900/30 dark:text-blue-400'}`}
-                >
-                  {isAnamnesisEditing ? 'Cancelar Edição' : 'Alterar Dados'}
-                </button>
-              )}
-            </div>
-            
-            <div className="p-6">
-              {isAnamnesisEditing ? (
-                <div className="space-y-6">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <label className="flex items-center gap-3 p-4 bg-slate-50 dark:bg-slate-900/50 rounded-md border border-slate-200 dark:border-slate-700 cursor-pointer">
-                      <input type="checkbox" checked={anamnesis.isHypertensive} onChange={e => setAnamnesis({...anamnesis, isHypertensive: e.target.checked})} className="w-5 h-5 text-blue-600 rounded" />
-                      <span className="font-medium text-slate-700 dark:text-slate-300">Hipertenso</span>
-                    </label>
-                    <label className="flex items-center gap-3 p-4 bg-slate-50 dark:bg-slate-900/50 rounded-md border border-slate-200 dark:border-slate-700 cursor-pointer">
-                      <input type="checkbox" checked={anamnesis.isDiabetic} onChange={e => setAnamnesis({...anamnesis, isDiabetic: e.target.checked})} className="w-5 h-5 text-blue-600 rounded" />
-                      <span className="font-medium text-slate-700 dark:text-slate-300">Diabético</span>
-                    </label>
-                    <label className="flex items-center gap-3 p-4 bg-slate-50 dark:bg-slate-900/50 rounded-md border border-slate-200 dark:border-slate-700 cursor-pointer">
-                      <input type="checkbox" checked={anamnesis.isSmoker} onChange={e => setAnamnesis({...anamnesis, isSmoker: e.target.checked})} className="w-5 h-5 text-blue-600 rounded" />
-                      <span className="font-medium text-slate-700 dark:text-slate-300">Fumante</span>
-                    </label>
-                  </div>
-                  
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">Alergias</label>
-                      <input type="text" value={anamnesis.allergies} onChange={e => setAnamnesis({...anamnesis, allergies: e.target.value})} placeholder="Ex: Dipirona..." className="w-full px-4 py-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white" />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">Outras Doenças</label>
-                      <input type="text" value={anamnesis.otherDiseases} onChange={e => setAnamnesis({...anamnesis, otherDiseases: e.target.value})} placeholder="Ex: Asma..." className="w-full px-4 py-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white" />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">Pressão Arterial</label>
-                      <input type="text" value={anamnesis.bloodPressure} onChange={e => setAnamnesis({...anamnesis, bloodPressure: e.target.value})} placeholder="Ex: 120/80 mmHg" className="w-full px-4 py-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white" />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">Glicemia</label>
-                      <input type="text" value={anamnesis.glycemia} onChange={e => setAnamnesis({...anamnesis, glycemia: e.target.value})} placeholder="Ex: 90 mg/dL" className="w-full px-4 py-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white" />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">Peso</label>
-                      <input type="text" value={anamnesis.weight} onChange={e => setAnamnesis({...anamnesis, weight: e.target.value})} placeholder="Ex: 70 kg" className="w-full px-4 py-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white" />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">Altura</label>
-                      <input type="text" value={anamnesis.height} onChange={e => setAnamnesis({...anamnesis, height: e.target.value})} placeholder="Ex: 1.75 m" className="w-full px-4 py-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white" />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="p-4 bg-slate-50 dark:bg-slate-900/50 rounded-md border border-slate-200 dark:border-slate-700">
-                      <label className="flex items-center gap-3 cursor-pointer">
-                        <input type="checkbox" checked={anamnesis.isOncological} onChange={e => setAnamnesis({...anamnesis, isOncological: e.target.checked})} className="w-5 h-5 text-blue-600 rounded" />
-                        <span className="font-medium text-slate-700 dark:text-slate-300">Paciente Oncológico</span>
-                      </label>
-                      {anamnesis.isOncological && (
-                        <select
-                          value={anamnesis.oncologicalStage}
-                          onChange={e => setAnamnesis({...anamnesis, oncologicalStage: e.target.value})}
-                          className="w-full mt-4 px-4 py-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                        >
-                          <option value="" disabled>Selecione o estágio...</option>
-                          <option value="Estágio I">Estágio I</option>
-                          <option value="Estágio II">Estágio II</option>
-                          <option value="Estágio III">Estágio III</option>
-                          <option value="Estágio IV">Estágio IV</option>
-                          <option value="Em Remissão">Em Remissão</option>
-                          <option value="Cuidados Paliativos">Cuidados Paliativos</option>
-                          <option value="Não Classificado / Outro">Não Classificado / Outro</option>
-                        </select>
-                      )}
-                    </div>
-                    
-                    <div className="p-4 bg-slate-50 dark:bg-slate-900/50 rounded-md border border-slate-200 dark:border-slate-700">
-                      <label className="flex items-center gap-3 cursor-pointer">
-                        <input type="checkbox" checked={anamnesis.isPcd} onChange={e => setAnamnesis({...anamnesis, isPcd: e.target.checked})} className="w-5 h-5 text-blue-600 rounded" />
-                        <span className="font-medium text-slate-700 dark:text-slate-300">Pessoa com Deficiência</span>
-                      </label>
-                      {anamnesis.isPcd && (
-                        <input type="text" value={anamnesis.pcdDescription} onChange={e => setAnamnesis({...anamnesis, pcdDescription: e.target.value})} placeholder="Descrição da deficiência" className="w-full mt-4 px-4 py-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white" />
-                      )}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">Uso Contínuo (1 por linha)</label>
-                    <textarea 
-                      value={anamnesis.continuousMedications.join('\n')} 
-                      onChange={e => setAnamnesis({...anamnesis, continuousMedications: e.target.value.split('\n')})} 
-                      rows={4} 
-                      className="w-full px-4 py-3 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white" 
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-6">
-                  <div className="flex flex-wrap gap-3">
-                    {anamnesis.isHypertensive && <span className="px-3 py-1 bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 rounded-full text-sm font-semibold">Hipertenso</span>}
-                    {anamnesis.isDiabetic && <span className="px-3 py-1 bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 rounded-full text-sm font-semibold">Diabético</span>}
-                    {anamnesis.isSmoker && <span className="px-3 py-1 bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400 rounded-full text-sm font-semibold">Fumante</span>}
-                    {anamnesis.isOncological && <span className="px-3 py-1 bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400 rounded-full text-sm font-semibold">Oncológico {anamnesis.oncologicalStage ? `(${anamnesis.oncologicalStage})` : ''}</span>}
-                    {anamnesis.isPcd && <span className="px-3 py-1 bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 rounded-full text-sm font-semibold">PcD {anamnesis.pcdDescription ? `(${anamnesis.pcdDescription})` : ''}</span>}
-                    
-                    {!anamnesis.isHypertensive && !anamnesis.isDiabetic && !anamnesis.isSmoker && !anamnesis.isOncological && !anamnesis.isPcd && (
-                      <span className="text-slate-500 italic">Nenhuma condição especial cadastrada.</span>
-                    )}
-                  </div>
-                  
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Alergias</h4>
-                      <p className="text-slate-800 dark:text-slate-200">{anamnesis.allergies || 'Nenhuma informada'}</p>
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Outras Doenças</h4>
-                      <p className="text-slate-800 dark:text-slate-200">{anamnesis.otherDiseases || 'Nenhuma informada'}</p>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Pressão Arterial</h4>
-                      <p className="text-slate-800 dark:text-slate-200">{anamnesis.bloodPressure || 'Não informada'}</p>
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Glicemia</h4>
-                      <p className="text-slate-800 dark:text-slate-200">{anamnesis.glycemia || 'Não informada'}</p>
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Peso</h4>
-                      <p className="text-slate-800 dark:text-slate-200">{anamnesis.weight || 'Não informado'}</p>
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Altura</h4>
-                      <p className="text-slate-800 dark:text-slate-200">{anamnesis.height || 'Não informada'}</p>
-                    </div>
-                  </div>
-
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Medicamentos de Uso Contínuo</h4>
-                    {anamnesis.continuousMedications.length > 0 && anamnesis.continuousMedications[0] !== "" ? (
-                      <ul className="list-disc pl-5 text-slate-800 dark:text-slate-200 space-y-1">
-                        {anamnesis.continuousMedications.filter(m => m.trim() !== '').map((med, i) => (
-                          <li key={i}>{med}</li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="text-slate-500 italic">Nenhum informado</p>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-            
-            <div className="p-6 bg-slate-50 dark:bg-slate-900/50 border-t border-slate-200 dark:border-slate-700 flex flex-col md:flex-row items-center justify-between gap-4">
-              <label className="flex items-center gap-3 cursor-pointer">
-                <input 
-                  type="checkbox" 
-                  checked={clinicalDataReviewed}
-                  onChange={e => setClinicalDataReviewed(e.target.checked)}
-                  className="w-5 h-5 text-green-600 rounded border-slate-300 focus:ring-green-500" 
-                />
-                <span className="font-bold text-slate-800 dark:text-white">Confirmo verbalmente os dados acima</span>
-              </label>
-              
-              <button
-                type="button"
-                onClick={() => {
-                  if (!clinicalDataReviewed) {
-                    toast.error("Você precisa confirmar os dados clínicos antes de avançar.");
-                    return;
-                  }
-                  setCurrentStep(2);
-                }}
-                className="w-full md:w-auto px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-md font-semibold transition-colors flex items-center justify-center gap-2"
-              >
-                Avançar para Atendimento <ChevronRight className="w-5 h-5" />
-              </button>
-            </div>
-          </div>
+          <Step1Anamnesis
+            anamnesis={anamnesis}
+            setAnamnesis={setAnamnesis}
+            hasAnamnesis={hasAnamnesis}
+            isAnamnesisEditing={isAnamnesisEditing}
+            setIsAnamnesisEditing={setIsAnamnesisEditing}
+            clinicalDataReviewed={clinicalDataReviewed}
+            setClinicalDataReviewed={setClinicalDataReviewed}
+            onNext={() => setCurrentStep(2)}
+          />
         )}
 
         {/* STEP 2: ATENDIMENTO */}
@@ -1321,162 +1136,33 @@ export const CreateRecord: React.FC = () => {
 
         {/* STEP 3: REVISÃO */}
         {currentStep === 3 && (
-          <div className="space-y-6">
-            <div className="bg-white dark:bg-slate-800 rounded-lg shadow-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
-              <div className="p-6 border-b border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50 flex items-center gap-3">
-                <CheckCircle2 className="w-6 h-6 text-green-500" />
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900 dark:text-white">Revisão Final do Atendimento</h2>
-                  <p className="text-sm text-slate-500 dark:text-slate-400">Verifique se todos os dados estão corretos antes de salvar.</p>
-                </div>
-              </div>
-              <div className="p-6 space-y-8">
-                
-                <div>
-                  <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">História Clínica / Prescrição</h4>
-                  <p className="text-slate-800 dark:text-slate-200 whitespace-pre-wrap bg-slate-50 dark:bg-slate-900/50 p-4 rounded-md border border-slate-200 dark:border-slate-700">
-                    {observation}
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">CIDs Diagnosticados</h4>
-                    <ul className="space-y-2">
-                      {selectedCids.map((cid, i) => {
-                        const badgeLabel = i === 0 ? 'CID Primário' : i === 1 ? 'CID Secundário' : 'CID Causas Associadas';
-                        const badgeColor = i === 0
-                          ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-300 dark:border-blue-800'
-                          : i === 1
-                          ? 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-900/30 dark:text-purple-300 dark:border-purple-800'
-                          : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-800';
-                        return (
-                          <li key={i} className="flex flex-col p-2.5 bg-slate-50 dark:bg-slate-900/50 rounded-md border border-slate-200 dark:border-slate-700">
-                            <span className={`text-[10px] font-bold uppercase w-fit px-1.5 py-0.5 rounded border mb-1 ${badgeColor}`}>
-                              {badgeLabel}
-                            </span>
-                            <span className="text-sm font-medium text-slate-800 dark:text-slate-200">{cid}</span>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Retorno Agendado</h4>
-                    <div className="text-sm font-medium text-slate-800 dark:text-slate-200 p-2 bg-slate-50 dark:bg-slate-900/50 rounded-md flex flex-wrap items-center gap-2">
-                      <span>{hasReturn ? `${returnValue} ${returnUnit}` : 'Nenhum retorno agendado'}</span>
-                      {hasReturn && (
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                            returnPriority === 'URGENCIA'
-                              ? 'bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300'
-                              : returnPriority === 'PRIORITARIO'
-                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
-                              : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                          }`}
-                        >
-                          {returnPriority === 'URGENCIA' ? 'Urgência' : returnPriority === 'PRIORITARIO' ? 'Prioritário' : 'Eletivo'}
-                        </span>
-                      )}
-                    </div>
-                    {isOci && (
-                      <p className="mt-3 text-sm font-bold text-orange-600 bg-orange-50 dark:bg-orange-900/30 dark:text-orange-400 p-2 rounded-md">Atendimento OCI</p>
-                    )}
-                  </div>
-                </div>
-
-                {(medications.length > 0 || requestedExams.length > 0) && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-8 border-t border-slate-200 dark:border-slate-700 pt-6">
-                    {medications.length > 0 && (
-                      <div>
-                        <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Medicações</h4>
-                        <ul className="space-y-2 mb-3">
-                          {medications.filter(m=>m.name).map((m, i) => (
-                            <li key={i} className="text-sm bg-slate-50 dark:bg-slate-900/50 p-2 rounded-md border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200"><span className="font-bold">{m.name}</span> - {m.dosage}</li>
-                          ))}
-                        </ul>
-                        <div className="text-xs bg-amber-50 dark:bg-amber-900/30 text-amber-800 dark:text-amber-400 p-2 rounded-md">
-                          <strong>Justificativa:</strong> {medicationsJustification}
-                        </div>
-                      </div>
-                    )}
-                    {requestedExams.length > 0 && (
-                      <div>
-                        <div className="flex items-center justify-between mb-2">
-                          <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                            Exames e Procedimentos Solicitados ({requestedExams.length})
-                          </h4>
-                        </div>
-                        <div className="max-h-48 overflow-y-auto pr-1 space-y-1.5 mb-3 p-2 bg-slate-50 dark:bg-slate-900/50 rounded-md border border-slate-200 dark:border-slate-700">
-                          {requestedExams.filter(e => e).map((e, i) => {
-                            const [code, ...rest] = e.split(' - ');
-                            const name = rest.join(' - ');
-                            return (
-                              <div key={i} className="flex items-center gap-2 p-1.5 bg-white dark:bg-slate-800 rounded border border-slate-200 dark:border-slate-700 text-xs">
-                                <span className="font-mono font-bold text-blue-700 dark:text-blue-400 shrink-0">
-                                  {code}
-                                </span>
-                                <span className="text-slate-700 dark:text-slate-200 font-medium truncate" title={name || e}>
-                                  {name || e}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                        <div className="text-xs bg-amber-50 dark:bg-amber-900/30 text-amber-800 dark:text-amber-400 p-2.5 rounded-md border border-amber-200 dark:border-amber-800">
-                          <strong>Justificativa:</strong> {examsJustification}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-                
-                {files.length > 0 && (
-                  <div className="border-t border-slate-200 dark:border-slate-700 pt-6">
-                    <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Arquivos Anexados ({files.length})</h4>
-                    <div className="flex gap-2 flex-wrap">
-                      {files.map((f, i) => <span key={i} className="text-xs bg-slate-100 dark:bg-slate-900 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300">{f.name}</span>)}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <button 
-                type="button" 
-                onClick={() => setCurrentStep(2)} 
-                className="px-6 py-2.5 rounded-md font-medium text-slate-600 dark:text-slate-400 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors"
-              >
-                Voltar e Editar
-              </button>
-              <div className="flex items-center gap-3">
-                <MedicalDocumentDropdown
-                  label="Emitir Documentos"
-                  buttonClassName="px-5 py-2.5 rounded-md font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-600 transition-colors flex items-center gap-2 cursor-pointer shadow-sm text-sm"
-                  onSelectPrescription={() => setIsPrintModalOpen(true)}
-                  onSelectCertificate={() => {
-                    setCertificateDocType('atestado');
-                    setIsCertificateModalOpen(true);
-                  }}
-                  onSelectAttendanceDeclaration={() => {
-                    setCertificateDocType('declaracao');
-                    setIsCertificateModalOpen(true);
-                  }}
-                  onSelectMedicalReport={() => setIsMedicalReportModalOpen(true)}
-                  onSelectApacReport={() => setIsApacModalOpen(true)}
-                />
-                <button 
-                  type="submit" 
-                  disabled={createMutation.isPending}
-                  className="px-8 py-2.5 rounded-md font-bold text-white bg-green-600 hover:bg-green-700 transition-colors flex items-center gap-2 disabled:opacity-50 shadow-md"
-                >
-                  {createMutation.isPending ? <Loader2 className="w-5 h-5 animate-spin" /> : <CheckCircle2 className="w-5 h-5" />}
-                  Salvar Atendimento
-                </button>
-              </div>
-            </div>
-          </div>
+          <Step3Review
+            observation={observation}
+            selectedCids={selectedCids}
+            hasReturn={hasReturn}
+            returnValue={returnValue}
+            returnUnit={returnUnit}
+            returnPriority={returnPriority}
+            isOci={isOci}
+            medications={medications}
+            medicationsJustification={medicationsJustification}
+            requestedExams={requestedExams}
+            examsJustification={examsJustification}
+            files={files}
+            isPending={createMutation.isPending}
+            onBack={() => setCurrentStep(2)}
+            onSelectPrescription={() => setIsPrintModalOpen(true)}
+            onSelectCertificate={() => {
+              setCertificateDocType('atestado');
+              setIsCertificateModalOpen(true);
+            }}
+            onSelectAttendanceDeclaration={() => {
+              setCertificateDocType('declaracao');
+              setIsCertificateModalOpen(true);
+            }}
+            onSelectMedicalReport={() => setIsMedicalReportModalOpen(true)}
+            onSelectApacReport={() => setIsApacModalOpen(true)}
+          />
         )}
       </form>
 
