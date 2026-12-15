@@ -1,25 +1,17 @@
-import { Controller, Get, UseGuards, Inject } from '@nestjs/common';
-import { DATABASE_CONNECTION } from '../database/database.module';
-import { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import * as schema from '../database/schema';
+import { Controller, Get, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { Permissions } from '../auth/decorators/permissions.decorator';
-import { asc } from 'drizzle-orm';
+import { PermissionsService } from './permissions.service';
 
 @Controller('permissions')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class PermissionsController {
-  constructor(
-    @Inject(DATABASE_CONNECTION)
-    private readonly db: NodePgDatabase<typeof schema>,
-  ) {}
+  constructor(private readonly permissionsService: PermissionsService) {}
 
   @Get()
   @Permissions('admin:access')
   async findAll() {
-    return this.db.query.permissions.findMany({
-      orderBy: [asc(schema.permissions.name)]
-    });
+    return this.permissionsService.findAll();
   }
 }

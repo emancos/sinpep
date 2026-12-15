@@ -16,6 +16,7 @@ import {
 import { getReceptionSchedule } from '../../services/reception';
 import { getRoomAllocations } from '../../services/rooms';
 import { useAuthStore } from '../../store/useAuthStore';
+import { getActiveExecutingCnes } from '../../utils/executingUnit';
 import { useSocket } from '../../contexts/SocketContext';
 
 function playSoftChime() {
@@ -46,7 +47,7 @@ function playSoftChime() {
 export const TvPanel: React.FC = () => {
   const token = useAuthStore((state) => state.token);
   const activeHealthCenter = useAuthStore((state) => state.activeHealthCenter);
-  const cnes = activeHealthCenter?.cnes || '2606712';
+  const cnes = getActiveExecutingCnes(activeHealthCenter);
   const today = new Date().toISOString().split('T')[0];
 
   const [soundEnabled, setSoundEnabled] = useState(true);

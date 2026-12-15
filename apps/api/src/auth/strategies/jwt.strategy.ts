@@ -5,6 +5,7 @@ import { UsersService } from '../../users/users.service';
 import { AuthService } from '../auth.service';
 import { extractLinkedHealthCenterIds } from '../utils/role-scope.util';
 import { getJwtSecret } from '../utils/jwt-secret.util';
+import { AuthenticatedUser } from '../interfaces/authenticated-user.interface';
 
 interface JwtPayload {
   sub: string;
@@ -28,7 +29,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  async validate(payload: JwtPayload) {
+  async validate(payload: JwtPayload): Promise<AuthenticatedUser> {
     const user: any = await this.usersService.findById(payload.sub);
     if (!user || !user.isActive) {
       throw new UnauthorizedException('Sessão expirada ou usuário inativo');

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Printer, X, Activity, Clock, User, Users } from 'lucide-react';
-import { resolveExecutingUnit } from '../utils/executingUnit';
+import { DEFAULT_EXECUTING_CNES, resolveExecutingUnit } from '../utils/executingUnit';
 import { formatDateBR } from '../utils/brazilianFormatters';
 
 export interface MedicalCertificateRecord {
@@ -160,7 +160,7 @@ export const MedicalCertificateModal: React.FC<MedicalCertificateModalProps> = (
     patient?.healthCenter,
   ]);
   const unitName = resolvedUnit.name || 'POLICLINICA REGIONAL';
-  const unitCnes = resolvedUnit.cnes || '2606712';
+  const unitCnes = resolvedUnit.cnes || DEFAULT_EXECUTING_CNES;
   const unitCity = unitInfo?.city || patient?.healthCenter?.noMunicipio || 'SAO BENTO';
   const unitState = unitInfo?.state || patient?.healthCenter?.sgUf || 'PB';
 

@@ -6,6 +6,7 @@ import axios from 'axios';
 import * as crypto from 'crypto';
 import { DoctorsService } from '../doctors/doctors.service';
 import { HealthCentersService } from '../health-centers/health-centers.service';
+import { getDefaultExecutingCnes } from '../common/constants/executing-unit.constants';
 import { EventsGateway } from '../events/events.gateway';
 
 @Injectable()
@@ -19,7 +20,7 @@ export class ReceptionService {
 
   async getEsusSchedule(date: string, cnes: string, includeMeta = false, clientEsusHits?: any[]): Promise<any> {
     let records: any[] = [];
-    const defaultCnes = (process.env.DEFAULT_EXECUTING_CNES || '2606712').replace(/\D/g, '');
+    const defaultCnes = getDefaultExecutingCnes();
     const normalizedCnes = (cnes || defaultCnes).replace(/\D/g, '');
     const normalizeSpecKey = (name?: string | null) => (name || 'GERAL').trim().toUpperCase();
 

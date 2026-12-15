@@ -6,6 +6,7 @@ import { DATABASE_CONNECTION } from '../database/database.constants';
 import { eq, desc, sql, and, ilike, or, inArray, notInArray } from 'drizzle-orm';
 import * as crypto from 'crypto';
 import { IntegraSusService } from '../integra-sus/integra-sus.service';
+import { getDefaultExecutingCnes } from '../common/constants/executing-unit.constants';
 
 export interface EsusDocSource {
   coSolicitacao: string;
@@ -1076,7 +1077,7 @@ export class EsusImportService {
                   cpf: execCpf,
                   cns: execCns,
                   crm: execCrm,
-                  targetCnes: execCnes || process.env.DEFAULT_EXECUTING_CNES || '2606712',
+                  targetCnes: execCnes || getDefaultExecutingCnes(),
                   defaultHealthCenterId: execCenterId,
                 },
                 cnesDoctorCache,
@@ -1117,7 +1118,7 @@ export class EsusImportService {
                   cpf: solCpf,
                   cns: solCns,
                   crm: solCrm,
-                  targetCnes: execCnes || process.env.DEFAULT_EXECUTING_CNES || '2606712',
+                  targetCnes: execCnes || getDefaultExecutingCnes(),
                   defaultHealthCenterId: healthCenterId,
                 },
                 cnesDoctorCache,
@@ -1398,7 +1399,7 @@ export class EsusImportService {
     let resolvedSpecialtyIds: string[] = [];
 
     if (profData && Array.isArray(profData.unidades) && profData.unidades.length > 0) {
-      const defaultExecutingCnes = (process.env.DEFAULT_EXECUTING_CNES || '2606712').trim();
+      const defaultExecutingCnes = getDefaultExecutingCnes();
       const targetCnes = (doc.targetCnes || defaultExecutingCnes).trim();
 
       // 1. Procura vínculo na unidade executante prioritária (ex: Policlínica padrão ou a indicada no pedido)

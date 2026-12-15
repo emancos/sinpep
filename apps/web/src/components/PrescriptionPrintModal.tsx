@@ -1,7 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Printer, X, Scissors, Activity, Pill, Stethoscope } from 'lucide-react';
-import { resolveExecutingUnit } from '../utils/executingUnit';
+import { DEFAULT_EXECUTING_CNES, resolveExecutingUnit } from '../utils/executingUnit';
 import { formatDateBR } from '../utils/brazilianFormatters';
 
 export interface PrescriptionPrintRecord {
@@ -141,7 +141,7 @@ export const PrescriptionPrintModal: React.FC<PrescriptionPrintModalProps> = ({
     patient?.healthCenter,
   ]);
   const unitName = resolvedUnit.name || 'POLICLINICA REGIONAL';
-  const unitCnes = resolvedUnit.cnes || '2606712';
+  const unitCnes = resolvedUnit.cnes || DEFAULT_EXECUTING_CNES;
 
   const handlePrint = () => {
     window.print();

@@ -3,6 +3,7 @@ import { MedicalRecordsService } from './medical-records.service';
 import { AuthGuard } from '@nestjs/passport';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { Permissions } from '../auth/decorators/permissions.decorator';
+import { AuthenticatedRequest } from '../auth/interfaces/authenticated-user.interface';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import * as crypto from 'crypto';
@@ -37,7 +38,7 @@ export class MedicalRecordsController {
     @Param('patientId') patientId: string,
     @Body() body: any,
     @UploadedFiles() files: Express.Multer.File[],
-    @Req() req: any
+    @Req() req: AuthenticatedRequest
   ) {
     const isAdmin = Boolean(req.user.permissions?.includes('admin:access'));
     const isProduction = process.env.NODE_ENV === 'production';

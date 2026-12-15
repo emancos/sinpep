@@ -3,10 +3,16 @@ export interface ExecutingUnit {
   cnes: string;
 }
 
+export const DEFAULT_EXECUTING_CNES = '2606712';
+
 export const DEFAULT_EXECUTING_UNIT: ExecutingUnit = {
   name: 'POLICLINICA ROBERVAL MEDEIROS DE ARAUJO',
-  cnes: '2606712',
+  cnes: DEFAULT_EXECUTING_CNES,
 };
+
+export const getActiveExecutingCnes = (
+  activeHealthCenter?: { cnes?: string | null } | null,
+): string => activeHealthCenter?.cnes || DEFAULT_EXECUTING_CNES;
 
 const STORAGE_KEY = 'sinpep_executing_unit';
 

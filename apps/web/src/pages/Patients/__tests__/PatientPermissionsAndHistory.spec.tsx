@@ -37,6 +37,10 @@ vi.mock('../../../store/useAuthStore', () => ({
 }));
 
 vi.mock('../../../hooks/usePatients', () => ({
+  useCreatePatient: () => ({
+    mutate: vi.fn(),
+    isPending: false,
+  }),
   usePatients: () => ({
     data: { data: patientsListFixture, total: patientsListFixture.length },
     isLoading: false,

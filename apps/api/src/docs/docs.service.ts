@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
+import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 
 export interface FlowDocDefinition {
   slug: string;
@@ -100,7 +101,7 @@ export class DocsService {
     },
   ];
 
-  private canAccessFlowDoc(user: any, allowedProfileKeywords: string[]): boolean {
+  private canAccessFlowDoc(user: AuthenticatedUser, allowedProfileKeywords: string[]): boolean {
     const rawProfile = String(user?.activeProfileName || user?.profileName || '')
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
@@ -112,13 +113,13 @@ export class DocsService {
     );
   }
 
-  listFlowDocs(user: any): FlowDocSummary[] {
+  listFlowDocs(user: AuthenticatedUser): FlowDocSummary[] {
     return this.flowDocsCatalog
       .filter((doc) => this.canAccessFlowDoc(user, doc.allowedProfileKeywords))
       .map(({ filename: _f, allowedProfileKeywords: _p, ...publicDoc }) => publicDoc);
   }
 
-  getFlowDocHtml(user: any, slug: string): string {
+  getFlowDocHtml(user: AuthenticatedUser, slug: string): string {
     const doc = this.flowDocsCatalog.find((d) => d.slug === slug);
     if (!doc) {
       throw new NotFoundException('Apresentação de fluxo não encontrada.');

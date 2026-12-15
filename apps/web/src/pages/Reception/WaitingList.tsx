@@ -24,7 +24,7 @@ import { useCurrentDoctor } from '../../hooks/useDoctors';
 import { isProcedureAuthorizedForDoctor } from '../../utils/doctorProcedures';
 import { PriorityRuleSelector } from './PriorityRuleSelector';
 import { useSocket } from '../../contexts/SocketContext';
-import { setStoredExecutingUnit } from '../../utils/executingUnit';
+import { getActiveExecutingCnes, setStoredExecutingUnit } from '../../utils/executingUnit';
 
 export const WaitingList: React.FC = () => {
   const navigate = useNavigate();
@@ -65,10 +65,11 @@ export const WaitingList: React.FC = () => {
 
   const token = useAuthStore(state => state.token);
   const permissions = useAuthStore(state => state.permissions);
+  const activeHealthCenter = useAuthStore(state => state.activeHealthCenter);
   const isAdmin = Array.isArray(permissions) && permissions.includes('admin:access');
   const canAdminAttendInDev = import.meta.env.DEV && isAdmin;
   const canStartAttendance = isDoctor || canAdminAttendInDev;
-  const cnes = '2606712'; // Fallback
+  const cnes = getActiveExecutingCnes(activeHealthCenter);
 
   const { data: schedule, isLoading: isLoadingSchedule } = useQuery({
     queryKey: ['reception-schedule', date, cnes],

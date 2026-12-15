@@ -45,7 +45,7 @@ import { SelectRoomModal } from './SelectRoomModal';
 import { ValidateConfirmationTokenModal } from './ValidateConfirmationTokenModal';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSocket } from '../../contexts/SocketContext';
-import { setStoredExecutingUnit } from '../../utils/executingUnit';
+import { getActiveExecutingCnes, setStoredExecutingUnit } from '../../utils/executingUnit';
 
 export const Reception: React.FC = () => {
   const navigate = useNavigate();
@@ -57,7 +57,7 @@ export const Reception: React.FC = () => {
   const activeHealthCenter = useAuthStore(state => state.activeHealthCenter);
   const isAdmin = Array.isArray(permissions) && permissions.includes('admin:access');
   const canAdminAttendInDev = import.meta.env.DEV && isAdmin;
-  const cnes = activeHealthCenter?.cnes || '2606712'; // Unidade executante ativa com fallback
+  const cnes = getActiveExecutingCnes(activeHealthCenter);
 
   const [quickSearch, setQuickSearch] = useState('');
   const [originFilter, setOriginFilter] = useState<'ALL' | 'SINPEP' | 'ESUS'>('ALL');
