@@ -6,6 +6,7 @@ import * as schema from '../database/schema';
 import { DATABASE_CONNECTION } from '../database/database.constants';
 import { OCI_CATALOG_35, formatSemanticOciProcedureName } from './oci-catalog.data';
 import { UpdateOciDefinitionScopeDto } from './dto/oci.dto';
+import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 
 @Injectable()
 export class OciCatalogService {
@@ -119,7 +120,7 @@ export class OciCatalogService {
       }));
   }
 
-  async updateDefinitionScope(user: any, id: string, dto: UpdateOciDefinitionScopeDto) {
+  async updateDefinitionScope(user: AuthenticatedUser, id: string, dto: UpdateOciDefinitionScopeDto) {
     const profileName = user?.activeProfileName || '';
     const isAdmin = Boolean(user?.permissions?.includes('admin:access') || profileName === 'Administrador');
     if (!isAdmin) {

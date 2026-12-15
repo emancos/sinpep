@@ -13,6 +13,7 @@ import * as schema from '../database/schema';
 import { DATABASE_CONNECTION } from '../database/database.constants';
 import { StorageService } from '../storage/storage.service';
 import { UploadOciAttachmentDto } from './dto/oci.dto';
+import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { isEpisodeLocked, canManageApacNumber } from './oci-domain.helpers';
 
 @Injectable()
@@ -25,7 +26,7 @@ export class OciAttachmentService {
   ) {}
 
   async uploadEpisodeAttachment(
-    user: any,
+    user: AuthenticatedUser,
     episodeId: string,
     file: Express.Multer.File,
     dto: UploadOciAttachmentDto,
@@ -116,7 +117,7 @@ export class OciAttachmentService {
     };
   }
 
-  async deleteEpisodeAttachment(user: any, episodeId: string, attachmentId: string) {
+  async deleteEpisodeAttachment(user: AuthenticatedUser, episodeId: string, attachmentId: string) {
     const [ep] = await this.db
       .select()
       .from(schema.ociEpisodes)

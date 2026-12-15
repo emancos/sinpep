@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
+import { AuthenticatedRequest } from '../auth/interfaces/authenticated-user.interface';
 import { Permissions } from '../auth/decorators/permissions.decorator';
 import { SchedulesService } from './schedules.service';
 import { CreateScheduleDto } from './dto/create-schedule.dto';
@@ -53,7 +54,7 @@ export class SchedulesController {
   @Get()
   @Permissions('schedules:read')
   async findAll(
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Query('healthCenterId') healthCenterId?: string,
     @Query('procedureId') procedureId?: string,
     @Query('doctorId') doctorId?: string,
@@ -73,7 +74,7 @@ export class SchedulesController {
   @Get('available-slots')
   @Permissions('schedules:book', 'schedules:read')
   async getAvailableSlots(
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
     @Query('procedureId') procedureId?: string,
     @Query('procedureGroupId') procedureGroupId?: string,
     @Query('executingHealthCenterId') executingHealthCenterId?: string,
@@ -159,7 +160,7 @@ export class SchedulesController {
    */
   @Get(':id')
   @Permissions('schedules:read')
-  async findOne(@Param('id') id: string, @Req() req: any) {
+  async findOne(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
     return this.schedulesService.findOne(id, req.user);
   }
 
@@ -168,7 +169,7 @@ export class SchedulesController {
    */
   @Post()
   @Permissions('schedules:write')
-  async create(@Body() dto: CreateScheduleDto, @Req() req: any) {
+  async create(@Body() dto: CreateScheduleDto, @Req() req: AuthenticatedRequest) {
     return this.schedulesService.create(dto, req.user);
   }
 
@@ -180,7 +181,7 @@ export class SchedulesController {
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateScheduleDto,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     return this.schedulesService.update(id, dto, req.user);
   }
@@ -190,7 +191,7 @@ export class SchedulesController {
    */
   @Patch(':id/toggle-active')
   @Permissions('schedules:write')
-  async toggleActive(@Param('id') id: string, @Req() req: any) {
+  async toggleActive(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
     return this.schedulesService.toggleActive(id, req.user);
   }
 
@@ -202,7 +203,7 @@ export class SchedulesController {
   async toggleBlockDate(
     @Param('id') id: string,
     @Body('date') date: string,
-    @Req() req: any,
+    @Req() req: AuthenticatedRequest,
   ) {
     return this.schedulesService.toggleBlockDate(id, date, req.user);
   }
@@ -212,7 +213,7 @@ export class SchedulesController {
    */
   @Delete(':id')
   @Permissions('schedules:delete')
-  async delete(@Param('id') id: string, @Req() req: any) {
+  async delete(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
     return this.schedulesService.delete(id, req.user);
   }
 
@@ -221,7 +222,7 @@ export class SchedulesController {
    */
   @Post('book-slot')
   @Permissions('schedules:book')
-  async bookSlot(@Body() dto: BookSlotDto, @Req() req: any) {
+  async bookSlot(@Body() dto: BookSlotDto, @Req() req: AuthenticatedRequest) {
     return this.schedulesService.bookSlot(dto, req.user);
   }
 }

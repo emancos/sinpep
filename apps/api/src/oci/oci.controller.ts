@@ -16,6 +16,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { AuthenticatedRequest } from '../auth/interfaces/authenticated-user.interface';
 import { OciService } from './oci.service';
 import {
   AssignOciApacNumberDto,
@@ -57,7 +58,7 @@ export class OciController {
 
   @Patch('definitions/:id/scope')
   updateDefinitionScope(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() dto: UpdateOciDefinitionScopeDto,
   ) {
@@ -123,13 +124,13 @@ export class OciController {
   }
 
   @Post('par-targets')
-  upsertParTarget(@Request() req: any, @Body() dto: UpsertOciParTargetDto) {
+  upsertParTarget(@Request() req: AuthenticatedRequest, @Body() dto: UpsertOciParTargetDto) {
     return this.ociService.upsertParTarget(req.user, dto);
   }
 
   @Get('apac-numbers')
   listApacNumbers(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Query('status') status?: string,
     @Query('search') search?: string,
     @Query('limit') limit?: string,
@@ -143,7 +144,7 @@ export class OciController {
 
   @Post('apac-numbers/import')
   @UseInterceptors(FileInterceptor('file'))
-  importApacRangeTxt(@Request() req: any, @UploadedFile() file: Express.Multer.File) {
+  importApacRangeTxt(@Request() req: AuthenticatedRequest, @UploadedFile() file: Express.Multer.File) {
     return this.ociService.importApacRangeTxt(req.user, file);
   }
 
@@ -175,13 +176,13 @@ export class OciController {
   }
 
   @Post('episodes')
-  createEpisode(@Request() req: any, @Body() dto: CreateOciEpisodeDto) {
+  createEpisode(@Request() req: AuthenticatedRequest, @Body() dto: CreateOciEpisodeDto) {
     return this.ociService.createEpisode(req.user, dto);
   }
 
   @Patch('episodes/:id/authorize')
   authorizeEpisode(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() dto: AuthorizeOciEpisodeDto,
   ) {
@@ -199,7 +200,7 @@ export class OciController {
 
   @Patch('episodes/:id/items/:itemId/schedule')
   scheduleEpisodeItem(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Param('itemId') itemId: string,
     @Body() dto: ScheduleOciItemDto,
@@ -226,7 +227,7 @@ export class OciController {
 
   @Patch('episodes/:id/bill')
   billEpisodeApac(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() dto: BillOciApacDto,
   ) {
@@ -235,7 +236,7 @@ export class OciController {
 
   @Patch('episodes/:id/conclude')
   concludeEpisode(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() dto: ConcludeOciEpisodeDto,
   ) {
@@ -244,7 +245,7 @@ export class OciController {
 
   @Patch('episodes/:id')
   updateEpisode(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() dto: UpdateOciEpisodeDto,
   ) {
@@ -252,13 +253,13 @@ export class OciController {
   }
 
   @Delete('episodes/:id')
-  deleteEpisode(@Request() req: any, @Param('id') id: string) {
+  deleteEpisode(@Request() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.ociService.deleteEpisode(req.user, id);
   }
 
   @Patch('episodes/:id/apac-number')
   assignEpisodeApacNumber(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() dto: AssignOciApacNumberDto,
   ) {
@@ -267,7 +268,7 @@ export class OciController {
 
   @Post('episodes/:id/authorizations')
   addEpisodeAuthorization(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() dto: UpsertOciAuthorizationDto,
   ) {
@@ -276,7 +277,7 @@ export class OciController {
 
   @Delete('episodes/:id/authorizations/:authId')
   deleteEpisodeAuthorization(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Param('authId') authId: string,
   ) {
@@ -286,7 +287,7 @@ export class OciController {
   @Post('episodes/:id/attachments')
   @UseInterceptors(FileInterceptor('file'))
   uploadEpisodeAttachment(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Param('id') id: string,
     @UploadedFile() file: Express.Multer.File,
     @Body() dto: UploadOciAttachmentDto,
@@ -312,7 +313,7 @@ export class OciController {
 
   @Delete('episodes/:id/attachments/:attachmentId')
   deleteEpisodeAttachment(
-    @Request() req: any,
+    @Request() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Param('attachmentId') attachmentId: string,
   ) {

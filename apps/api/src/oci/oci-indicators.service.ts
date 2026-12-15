@@ -5,6 +5,7 @@ import * as crypto from 'crypto';
 import * as schema from '../database/schema';
 import { DATABASE_CONNECTION } from '../database/database.constants';
 import { UpsertOciParTargetDto } from './dto/oci.dto';
+import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { OciCatalogService } from './oci-catalog.service';
 import { calculatePmaeIndicators } from './oci-domain.helpers';
 
@@ -70,7 +71,7 @@ export class OciIndicatorsService {
   /**
    * Cadastra ou atualiza a Meta PAR e Capacidade Ofertada de uma OCI para uma competência.
    */
-  async upsertParTarget(user: any, dto: UpsertOciParTargetDto) {
+  async upsertParTarget(user: AuthenticatedUser, dto: UpsertOciParTargetDto) {
     if (!/^\d{4}-\d{2}$/.test((dto.competency || '').trim())) {
       throw new BadRequestException('Competência inválida. Utilize o formato AAAA-MM.');
     }

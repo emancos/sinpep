@@ -11,6 +11,7 @@ import * as crypto from 'crypto';
 import * as schema from '../database/schema';
 import { DATABASE_CONNECTION } from '../database/database.constants';
 import { AssignOciApacNumberDto } from './dto/oci.dto';
+import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import {
   canManageApacNumber,
   isEpisodeLocked,
@@ -86,7 +87,7 @@ export class OciApacPoolService {
   }
 
   async assignSpecificApacNumberInternal(
-    user: any,
+    user: AuthenticatedUser,
     ep: typeof schema.ociEpisodes.$inferSelect,
     newApacNumber: string,
   ): Promise<string> {
@@ -152,7 +153,7 @@ export class OciApacPoolService {
     return cleanNumber;
   }
 
-  async assignEpisodeApacNumber(user: any, episodeId: string, dto: AssignOciApacNumberDto) {
+  async assignEpisodeApacNumber(user: AuthenticatedUser, episodeId: string, dto: AssignOciApacNumberDto) {
     if (!canManageApacNumber(user)) {
       throw new ForbiddenException(
         'Apenas Regulador, Coordenador de Unidade ou Administrador pode atribuir ou alterar o número da APAC.',
@@ -202,7 +203,7 @@ export class OciApacPoolService {
     return { episodeId };
   }
 
-  async importApacRangeTxt(user: any, file: Express.Multer.File) {
+  async importApacRangeTxt(user: AuthenticatedUser, file: Express.Multer.File) {
     if (!canManageApacNumber(user)) {
       throw new ForbiddenException(
         'Apenas Regulador, Coordenador de Unidade ou Administrador pode importar faixas de numeração APAC.',
@@ -283,7 +284,7 @@ export class OciApacPoolService {
     };
   }
 
-  async listApacNumbers(user: any, filters?: { status?: string; search?: string; limit?: number }) {
+  async listApacNumbers(user: AuthenticatedUser, filters?: { status?: string; search?: string; limit?: number }) {
     if (!canManageApacNumber(user)) {
       throw new ForbiddenException(
         'Apenas Regulador, Coordenador de Unidade ou Administrador pode consultar a faixa de numeração APAC.',

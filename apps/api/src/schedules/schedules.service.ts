@@ -26,16 +26,9 @@ import {
   generateSlots,
 } from './schedule-slots.util';
 import { ScheduleConflictService } from './schedule-conflict.service';
+import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 
-interface AuthUser {
-  id: string;
-  name: string;
-  email: string;
-  profileId: string;
-  activeProfileName: string;
-  healthCenterId?: string | null;
-  permissions: string[];
-}
+type AuthUser = AuthenticatedUser;
 
 @Injectable()
 export class SchedulesService {
