@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, UseGuards, UseInterceptors, UploadedFiles, Req, Patch, Delete } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, UseGuards, UseInterceptors, UploadedFiles, Req, Patch, Delete, ForbiddenException } from '@nestjs/common';
 import { MedicalRecordsService } from './medical-records.service';
 import { AuthGuard } from '@nestjs/passport';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
@@ -39,8 +39,16 @@ export class MedicalRecordsController {
     @UploadedFiles() files: Express.Multer.File[],
     @Req() req: any
   ) {
+    const isAdmin = Boolean(req.user.permissions?.includes('admin:access'));
+    const isProduction = process.env.NODE_ENV === 'production';
+
     let doctorId = req.user.id;
-    if (body.doctorId && req.user.permissions?.includes('admin:access')) {
+    if (body.doctorId && isAdmin) {
+      if (isProduction) {
+        throw new ForbiddenException(
+          'Atendimento em nome de outro profissional pelo perfil Administrador está desabilitado em produção.',
+        );
+      }
       doctorId = body.doctorId;
     }
     return this.medicalRecordsService.create(patientId, doctorId, body, files);

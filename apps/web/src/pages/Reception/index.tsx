@@ -53,7 +53,10 @@ export const Reception: React.FC = () => {
   const [date, setDate] = useState(() => searchParams.get('date') || new Date().toISOString().split('T')[0]);
   
   const token = useAuthStore(state => state.token);
+  const permissions = useAuthStore(state => state.permissions);
   const activeHealthCenter = useAuthStore(state => state.activeHealthCenter);
+  const isAdmin = Array.isArray(permissions) && permissions.includes('admin:access');
+  const canAdminAttendInDev = import.meta.env.DEV && isAdmin;
   const cnes = activeHealthCenter?.cnes || '2606712'; // Unidade executante ativa com fallback
 
   const [quickSearch, setQuickSearch] = useState('');
@@ -250,7 +253,7 @@ export const Reception: React.FC = () => {
     const entries = Object.entries(schedule).filter(
       ([, patients]) => Array.isArray(patients) && patients.length > 0,
     );
-    if (!isDoctor) return entries;
+    if (!isDoctor || canAdminAttendInDev) return entries;
     return entries.filter(([spec]) => isProcedureAuthorizedForDoctor(spec, currentDoctor));
   }, [schedule, isDoctor, currentDoctor]);
 

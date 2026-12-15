@@ -7,6 +7,7 @@ import * as receptionService from '../../../services/reception';
 import * as roomsService from '../../../services/rooms';
 
 const mockUseCurrentDoctor = vi.fn();
+let mockPermissions: string[] = [];
 
 vi.mock('../../../services/reception', () => ({
   getReceptionSchedule: vi.fn(),
@@ -21,7 +22,7 @@ vi.mock('../../../contexts/SocketContext', () => ({
   useSocket: () => ({ socket: null }),
 }));
 vi.mock('../../../store/useAuthStore', () => ({
-  useAuthStore: (selector: any) => selector({ token: 'fake-token' }),
+  useAuthStore: (selector: any) => selector({ token: 'fake-token', permissions: mockPermissions }),
 }));
 vi.mock('../PriorityRuleSelector', () => ({
   PriorityRuleSelector: () => <div data-testid="priority-rule-selector" />,
@@ -44,6 +45,7 @@ function renderWaitingList(url = '/reception/waiting-list?date=2026-06-15') {
 describe('WaitingList', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockPermissions = [];
     mockUseCurrentDoctor.mockReturnValue({ data: null, isLoading: false });
     vi.mocked(roomsService.getRoomAllocations).mockResolvedValue([]);
     vi.mocked(receptionService.getReceptionSchedule).mockResolvedValue({
@@ -119,5 +121,15 @@ describe('WaitingList', () => {
       expect(screen.getAllByRole('button', { name: /iniciar atendimento/i }).length).toBe(2);
     });
     expect(screen.queryByTestId('priority-rule-selector')).not.toBeInTheDocument();
+  });
+
+  it('deve exibir botão "Iniciar Atendimento" para Administrador em ambiente de desenvolvimento', async () => {
+    mockPermissions = ['admin:access'];
+
+    renderWaitingList();
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: /iniciar atendimento/i }).length).toBe(2);
+    });
   });
 });

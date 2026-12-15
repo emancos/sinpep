@@ -64,6 +64,10 @@ export const WaitingList: React.FC = () => {
   }, [searchParams]);
 
   const token = useAuthStore(state => state.token);
+  const permissions = useAuthStore(state => state.permissions);
+  const isAdmin = Array.isArray(permissions) && permissions.includes('admin:access');
+  const canAdminAttendInDev = import.meta.env.DEV && isAdmin;
+  const canStartAttendance = isDoctor || canAdminAttendInDev;
   const cnes = '2606712'; // Fallback
 
   const { data: schedule, isLoading: isLoadingSchedule } = useQuery({
@@ -142,8 +146,8 @@ export const WaitingList: React.FC = () => {
   const waitingPatients = Object.entries(schedule || {})
     .filter(([specialty]) => {
       if (specialtyParam && specialty !== specialtyParam) return false;
-      // Se for médico, filtra para exibir exclusivamente pacientes de seus procedimentos autorizados
-      if (isDoctor && !isProcedureAuthorizedForDoctor(specialty, currentDoctor)) return false;
+      // Se for médico (e não estiver no modo de teste administrativo em desenvolvimento), filtra pelos procedimentos autorizados
+      if (isDoctor && !canAdminAttendInDev && !isProcedureAuthorizedForDoctor(specialty, currentDoctor)) return false;
       return true;
     })
     .flatMap(([specialty, patients]) => 
@@ -381,8 +385,8 @@ export const WaitingList: React.FC = () => {
                       </h3>
                     </div>
 
-                    {/* Botão de atendimento: exibido exclusivamente para o médico e OCULTO se já atendido */}
-                    {isDoctor && p.patientId && !isAttended && (
+                    {/* Botão de atendimento: exibido para médicos (e para Administrador apenas em desenvolvimento) */}
+                    {canStartAttendance && p.patientId && !isAttended && (
                       <button
                         onClick={() => navigate(`/medical-records/${p.patientId}/new`, {
                           state: {
