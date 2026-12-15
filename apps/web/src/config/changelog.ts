@@ -32,6 +32,41 @@ export const MAX_UNSEEN_ACCESSES = 3;
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: '1.14.0',
+    date: '15 de dezembro de 2026',
+    summary: 'Nova Central de Documentação de Fluxos com 6 apresentações interativas, correções no vínculo territorial de pacientes e melhorias de estabilidade.',
+    items: [
+      {
+        type: 'feat',
+        title: 'Central de Documentação de Fluxos do Sistema',
+        description:
+          'Disponibilizadas 6 apresentações operacionais ilustradas com telas reais do sistema (Primeiros Passos, Solicitante UBS, Central de Regulação, Prontuário Médico, Recepção/Painel TV e OCIs), acessíveis pelo ícone de documentação no rodapé da barra lateral.',
+        module: 'Documentação',
+      },
+      {
+        type: 'fix',
+        title: 'Vínculo Territorial (UBS/PSF) e Agentes de Saúde no Cadastro de Pacientes',
+        description:
+          'O campo de vínculo territorial no cadastro e na edição de pacientes passou a listar exclusivamente UBS/PSF e a carregar corretamente os Agentes Comunitários de Saúde (ACS) vinculados à unidade selecionada.',
+        module: 'Pacientes',
+      },
+      {
+        type: 'fix',
+        title: 'Unidade Executante Dinâmica na Lista de Espera',
+        description:
+          'A tela de Lista de Espera da Recepção passou a utilizar automaticamente a unidade executante ativa no cabeçalho do sistema.',
+        module: 'Recepção',
+      },
+      {
+        type: 'perf',
+        title: 'Melhorias Gerais de Estabilidade e Consistência',
+        description:
+          'Aprimoramentos de organização e consistência nos formulários e fluxos de Pacientes, Regulação, Prontuário Médico, Escalas, Recepção e OCIs.',
+        module: 'Sistema',
+      },
+    ],
+  },
+  {
     version: '1.13.1',
     date: '14 de dezembro de 2026',
     summary: 'Novo Kanban OCI em raias verticais com paginação, exclusão controlada de OCIs pelo Administrador e melhorias de usabilidade.',
