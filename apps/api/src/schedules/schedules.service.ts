@@ -1,6 +1,7 @@
 import {
   Injectable,
   Inject,
+  Optional,
   NotFoundException,
   BadRequestException,
   ForbiddenException,
@@ -13,6 +14,18 @@ import axios from 'axios';
 import { CreateScheduleDto } from './dto/create-schedule.dto';
 import { UpdateScheduleDto } from './dto/update-schedule.dto';
 import { BookSlotDto } from './dto/book-slot.dto';
+import {
+  DAY_MAP,
+  timeToMinutes,
+  minutesToTime,
+  generateConfirmationToken,
+  isProcedureCompatibleWithSpecialty,
+  isDoctorInCenter,
+  isDoctorAllowedForProcedure,
+  validateTurnCapacity,
+  generateSlots,
+} from './schedule-slots.util';
+import { ScheduleConflictService } from './schedule-conflict.service';
 
 interface AuthUser {
   id: string;
@@ -24,183 +37,19 @@ interface AuthUser {
   permissions: string[];
 }
 
-const DAY_MAP: Record<number, string> = {
-  0: 'DOMINGO',
-  1: 'SEGUNDA',
-  2: 'TERCA',
-  3: 'QUARTA',
-  4: 'QUINTA',
-  5: 'SEXTA',
-  6: 'SABADO',
-};
-
 @Injectable()
 export class SchedulesService {
+  private readonly conflictService: ScheduleConflictService;
+
   constructor(
     @Inject('DATABASE_CONNECTION')
     private readonly db: NodePgDatabase<typeof schema>,
-  ) {}
-
-  /**
-   * Helper: Converte string HH:mm para minutos totais desde 00:00
-   */
-  private timeToMinutes(timeStr: string): number {
-    const [hours, minutes] = timeStr.split(':').map(Number);
-    return hours * 60 + minutes;
+    @Optional()
+    conflictService?: ScheduleConflictService,
+  ) {
+    this.conflictService = conflictService ?? new ScheduleConflictService(db);
   }
 
-  /**
-   * Helper: Converte minutos totais desde 00:00 para string HH:mm
-   */
-  private minutesToTime(totalMinutes: number): string {
-    const hours = Math.floor(totalMinutes / 60) % 24;
-    const mins = totalMinutes % 60;
-    return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
-  }
-
-  /**
-   * Helper: Gera token alfanumérico seguro para chave de confirmação (ex: 8 dígitos)
-   */
-  private generateConfirmationToken(): string {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let token = '';
-    for (let i = 0; i < 8; i++) {
-      token += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    return token;
-  }
-
-  /**
-   * Helper: Verifica compatibilidade semântica e por radical entre Especialidade/CBO e Procedimento de Consulta
-   */
-  private isProcedureCompatibleWithSpecialty(
-    procedureName: string,
-    specialtyName: string,
-    cbo?: string | null,
-  ): boolean {
-    const normProc = procedureName
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toUpperCase();
-    const normSpec = specialtyName
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toUpperCase();
-
-    // Mapeamento direto de CBOs conhecidos para raízes de procedimentos de consulta
-    const directMap: Record<string, string[]> = {
-      '225135': ['DERMATO'], // Dermatologia
-      '225120': ['CARDIO'], // Cardiologia
-      '225112': ['NEURO'], // Neurologia
-      '225285': ['UROLO'], // Urologia
-      '225136': ['REUMATO'], // Reumatologia
-      '225203': ['ANGIO', 'VASCULAR'], // Angiologia
-      '225270': ['ORTOPED', 'TRAUMATO'], // Ortopedia
-      '225180': ['GERIAT'], // Geriatria
-      '225155': ['ENDOCRINO'], // Endocrinologia
-      '225165': ['GASTRO'], // Gastroenterologia
-      '225225': ['OFTALMO'], // Oftalmologia
-      '225275': ['OTORRINO'], // Otorrinolaringologia
-      '225124': ['PEDIAT'], // Pediatria
-      '225133': ['PSIQUIAT'], // Psiquiatria
-      '225250': ['GINECO', 'OBSTETR'], // Ginecologia / Obstetrícia
-      '225125': ['CLINIC', 'GERAL'], // Clínica Médica
-    };
-
-    if (cbo && directMap[cbo]) {
-      if (directMap[cbo].some((term) => normProc.includes(term))) {
-        return true;
-      }
-    }
-
-    // Extrai radicais significativos da especialidade (ex: CARDIOLOGISTA -> CARDIOLOG)
-    const words = normSpec
-      .replace(/\b(MEDICO|MEDICA|CIRURGIAO|CIRURGIA|CLINICO|ESPECIALISTA|DE|DA|DO|DOS|DAS|E|EM)\b/g, ' ')
-      .split(/\s+/)
-      .map((w) => w.trim())
-      .filter((w) => w.length >= 3);
-
-    for (const word of words) {
-      let root = word;
-      if (root.endsWith('ISTA') || root.endsWith('LOGO') || root.endsWith('LOGA')) {
-        root = root.slice(0, -4);
-      } else if (root.endsWith('ICO') || root.endsWith('ICA')) {
-        root = root.slice(0, -3);
-      } else if (root.endsWith('IA')) {
-        root = root.slice(0, -2);
-      }
-      if (root.length >= 3 && normProc.includes(root)) {
-        return true;
-      }
-    }
-
-    return false;
-  }
-
-  /**
-   * Helper: Verifica se o médico está vinculado a uma unidade de saúde (diretamente ou via userHealthCenters)
-   */
-  private isDoctorInCenter(d: any, centerId: string): boolean {
-    if (!d || !centerId) return false;
-    if (d.user?.healthCenterId === centerId) return true;
-    if (d.user?.userHealthCenters?.some((uhc: any) => uhc.healthCenterId === centerId)) return true;
-    return false;
-  }
-
-  /**
-   * Helper: Verifica se o médico está habilitado/autorizado a realizar um procedimento
-   */
-  private isDoctorAllowedForProcedure(
-    doctor: any,
-    procedure: { id: string; name: string; procedureGroupId?: string | null },
-    scheduleType: string,
-  ): boolean {
-    if (!doctor || !procedure) return false;
-
-    // 1. Vínculo explícito em doctorProcedures tem prioridade máxima
-    const isExplicit = doctor.doctorProcedures?.some(
-      (dp: any) => dp.procedureId === procedure.id,
-    );
-    if (isExplicit) return true;
-
-    // 1b. Vínculo explícito via grupo de procedimentos (doctorProcedureGroups)
-    if (
-      procedure.procedureGroupId &&
-      doctor.doctorProcedureGroups?.some(
-        (dpg: any) => dpg.procedureGroupId === procedure.procedureGroupId,
-      )
-    ) {
-      return true;
-    }
-
-    // 2. Para CONSULTA: verifica compatibilidade semântica com as especialidades/CBOs do profissional
-    if (scheduleType === 'CONSULTA') {
-      const docSpecs = doctor.doctorSpecialties?.map((ds: any) => ds.specialty) || [];
-      return docSpecs.some((spec: any) =>
-        this.isProcedureCompatibleWithSpecialty(procedure.name, spec.name, spec.cbo),
-      );
-    }
-
-    // 3. Para EXAME ou PROCEDIMENTO:
-    // Se o profissional tiver procedimentos cadastrados especificamente, restringe estritamente a eles
-    if (doctor.doctorProcedures && doctor.doctorProcedures.length > 0) {
-      return false;
-    }
-
-    // Se não tiver procedimentos restritos, verifica compatibilidade semântica com a especialidade
-    const docSpecs = doctor.doctorSpecialties?.map((ds: any) => ds.specialty) || [];
-    if (docSpecs.length > 0) {
-      return docSpecs.some((spec: any) =>
-        this.isProcedureCompatibleWithSpecialty(procedure.name, spec.name, spec.cbo),
-      );
-    }
-
-    return true;
-  }
-
-  /**
-   * 1. Endpoints de dependências reativas dos 4 selects (Estabelecimento, Procedimento, Profissional, CBO)
-   */
   async getDependencies(filters: {
     healthCenterId?: string;
     procedureId?: string;
@@ -395,7 +244,7 @@ export class SchedulesService {
     // =========================================================================
     if (filters.healthCenterId) {
       // 1. Médicos vinculados à unidade executante selecionada (direto ou via userHealthCenters)
-      filteredDoctors = filteredDoctors.filter((d) => this.isDoctorInCenter(d, filters.healthCenterId!));
+      filteredDoctors = filteredDoctors.filter((d) => isDoctorInCenter(d, filters.healthCenterId!));
 
       // 2. CBOs dos médicos vinculados a esta unidade
       const unitCbos = new Set<string>();
@@ -431,7 +280,7 @@ export class SchedulesService {
       );
       // Médicos que podem executar ao menos um procedimento do grupo
       filteredDoctors = filteredDoctors.filter((d) =>
-        filteredProcedures.some((proc) => this.isDoctorAllowedForProcedure(d, proc, scheduleType)),
+        filteredProcedures.some((proc) => isDoctorAllowedForProcedure(d, proc, scheduleType)),
       );
     }
 
@@ -461,13 +310,13 @@ export class SchedulesService {
 
         // Filtra procedimentos estritamente permitidos para o médico
         filteredProcedures = filteredProcedures.filter((proc) =>
-          this.isDoctorAllowedForProcedure(selectedDoc, proc, scheduleType),
+          isDoctorAllowedForProcedure(selectedDoc, proc, scheduleType),
         );
 
         // Filtra grupos que possuam ao menos um procedimento permitido para o médico
         filteredGroups = filteredGroups.filter((group) =>
           (group.procedures || []).some((proc) =>
-            this.isDoctorAllowedForProcedure(selectedDoc, proc, scheduleType),
+            isDoctorAllowedForProcedure(selectedDoc, proc, scheduleType),
           ),
         );
       }
@@ -498,7 +347,7 @@ export class SchedulesService {
       // Procedimentos de consulta compatíveis com esse CBO
       if (targetSpecialty && scheduleType === 'CONSULTA') {
         filteredProcedures = filteredProcedures.filter((proc) =>
-          this.isProcedureCompatibleWithSpecialty(proc.name, targetSpecialty.name, targetSpecialty.cbo),
+          isProcedureCompatibleWithSpecialty(proc.name, targetSpecialty.name, targetSpecialty.cbo),
         );
       }
     }
@@ -511,7 +360,7 @@ export class SchedulesService {
       if (selectedProc) {
         // Encontra especialidades compatíveis com este procedimento
         const matchingSpecs = allSpecialties.filter((spec) =>
-          this.isProcedureCompatibleWithSpecialty(selectedProc.name, spec.name, spec.cbo),
+          isProcedureCompatibleWithSpecialty(selectedProc.name, spec.name, spec.cbo),
         );
         const matchingCbos = new Set(matchingSpecs.map((s) => s.cbo).filter(Boolean) as string[]);
 
@@ -521,7 +370,7 @@ export class SchedulesService {
 
         // Médicos compatíveis (possuem especialidade compatível ou vínculo explícito)
         filteredDoctors = filteredDoctors.filter((d) =>
-          this.isDoctorAllowedForProcedure(d, selectedProc, scheduleType),
+          isDoctorAllowedForProcedure(d, selectedProc, scheduleType),
         );
 
         // Estabelecimentos que possuem médicos compatíveis
@@ -544,7 +393,7 @@ export class SchedulesService {
       } else {
         filteredCbos = filteredCbos.filter((spec) =>
           filteredProcedures.some((proc) =>
-            this.isProcedureCompatibleWithSpecialty(proc.name, spec.name, spec.cbo),
+            isProcedureCompatibleWithSpecialty(proc.name, spec.name, spec.cbo),
           ),
         );
       }
@@ -630,353 +479,16 @@ export class SchedulesService {
     };
   }
 
-  /**
-   * 2. Checagem Completa de Conflitos e Alertas de Agenda (SINPeP e e-SUS Regulação)
-   */
-  async checkConflicts(params: {
-    doctorId: string;
-    startDate: string;
-    endDate: string;
-    startTime: string;
-    endTime: string;
-    daysOfWeek: string[];
-    excludeScheduleId?: string;
-    esusHits?: any[];
-  }) {
-    const { doctorId, startDate, endDate, startTime, endTime, daysOfWeek, excludeScheduleId, esusHits } = params;
-
-    const conflicts: Array<{
-      source: 'SINPEP' | 'ESUS';
-      severity: 'BLOCKING' | 'WARNING';
-      title: string;
-      message: string;
-      details?: any;
-    }> = [];
-
-    const newStartMins = this.timeToMinutes(startTime);
-    const newEndMins = this.timeToMinutes(endTime);
-
-    // 2.1 Busca médico e dados cadastrais
-    const doctor = await this.db.query.doctors.findFirst({
-      where: eq(schema.doctors.id, doctorId),
-      with: { user: true },
-    });
-
-    // 2.2 Conflito de Escala no SINPeP (Bloqueante)
-    const doctorSchedules = await this.db.query.schedules.findMany({
-      where: and(
-        eq(schema.schedules.doctorId, doctorId),
-        eq(schema.schedules.isActive, true),
-        excludeScheduleId ? not(eq(schema.schedules.id, excludeScheduleId)) : undefined,
-      ),
-      with: {
-        procedure: true,
-        procedureGroup: true,
-        executingHealthCenter: true,
-      },
-    });
-
-    for (const existing of doctorSchedules) {
-      const datesOverlap = startDate <= existing.endDate && endDate >= existing.startDate;
-      if (!datesOverlap) continue;
-
-      const commonDays = daysOfWeek.filter((d) => existing.daysOfWeek.includes(d));
-      if (commonDays.length === 0) continue;
-
-      const existStartMins = this.timeToMinutes(existing.startTime);
-      const existEndMins = this.timeToMinutes(existing.endTime);
-
-      const timesOverlap = newStartMins < existEndMins && newEndMins > existStartMins;
-      if (timesOverlap) {
-        conflicts.push({
-          source: 'SINPEP',
-          severity: 'BLOCKING',
-          title: 'Conflito de Escala no SINPeP',
-          message: `O profissional já possui a escala "${existing.procedure?.name || existing.procedureGroup?.name || 'Atendimento'}" na unidade "${existing.executingHealthCenter?.name || 'Unidade'}" das ${existing.startTime} às ${existing.endTime} nos dias [${commonDays.join(', ')}].`,
-          details: {
-            scheduleId: existing.id,
-            procedure: existing.procedure?.name || existing.procedureGroup?.name,
-            healthCenter: existing.executingHealthCenter?.name,
-            startTime: existing.startTime,
-            endTime: existing.endTime,
-            days: commonDays,
-          },
-        });
-      }
-    }
-
-    // 2.3 Checagem de Conflitos / Agendamentos no e-SUS Regulação (Alerta Informativo)
-    const esusMatches: any[] = [];
-    let resolvedEsusHits: any[] = [];
-
-    if (Array.isArray(esusHits)) {
-      resolvedEsusHits = esusHits;
-    } else if (process.env.ESUS_API_SECRET?.trim() && (doctor?.cns || doctor?.cpf || doctor?.user?.name)) {
-      try {
-        const esusUrl = (
-          process.env.ESUS_API_URL ||
-          'https://regulacao-api.saude.gov.br/regulacao-producao/_search'
-        ).trim();
-        const rawSecret = process.env.ESUS_API_SECRET.trim();
-        const authorizationHeader = rawSecret.startsWith('Basic ') ? rawSecret : `Basic ${rawSecret}`;
-
-        const queryTerms: any[] = [];
-        if (doctor.cns) queryTerms.push({ term: { "nuCnsProfissionalExecutante": doctor.cns } });
-        if (doctor.cpf) queryTerms.push({ term: { "nuCpfProfissionalExecutante": doctor.cpf } });
-        if (doctor.user?.name) {
-          queryTerms.push({ match_phrase: { "noProfissionalExecutante": doctor.user.name } });
-        }
-
-        const esusRes = await axios.post(
-          esusUrl,
-          {
-            size: 200,
-            query: {
-              bool: {
-                must: [
-                  { bool: { should: queryTerms, minimum_should_match: 1 } },
-                  { range: { dtMarcacao: { gte: startDate, lte: endDate, format: "yyyy-MM-dd" } } },
-                ],
-              },
-            },
-          },
-          {
-            headers: {
-              'Authorization': authorizationHeader,
-              'Content-Type': 'application/json',
-              'User-Agent': 'SINPeP-Regulacao/1.0',
-            },
-            timeout: 3000,
-          },
-        );
-
-        resolvedEsusHits = esusRes.data?.hits?.hits || [];
-      } catch (err: any) {
-        // Falhas na consulta remota do e-SUS não bloqueiam o fluxo
-      }
-    }
-
-    for (const hit of resolvedEsusHits) {
-      const src = hit && typeof hit === 'object' && hit._source ? hit._source : hit;
-      if (!src) continue;
-      const dtStr = src.dtMarcacao;
-      const hrStr = src.hrMarcacao || '07:00';
-      if (dtStr) {
-        const dt = new Date(`${dtStr}T00:00:00`);
-        const dayName = DAY_MAP[dt.getDay()];
-        if (daysOfWeek.length === 0 || daysOfWeek.includes(dayName)) {
-          const slotMins = this.timeToMinutes(hrStr);
-          if (slotMins >= newStartMins && slotMins < newEndMins) {
-            esusMatches.push({
-              date: dtStr,
-              time: hrStr,
-              procedure: src.noProcedimentoInterno || 'CONSULTA',
-              patient: src.pacienteNome,
-              healthCenter: src.noEstabelecimentoExecutante,
-            });
-          }
-        }
-      }
-    }
-
-    if (esusMatches.length > 0) {
-      const distinctDates = Array.from(new Set(esusMatches.map((m) => m.date))).slice(0, 5);
-      const distinctProcs = Array.from(new Set(esusMatches.map((m) => m.procedure))).slice(0, 3);
-      const distinctUnits = Array.from(new Set(esusMatches.map((m) => m.healthCenter).filter(Boolean))).slice(0, 2);
-
-      conflicts.push({
-        source: 'ESUS',
-        severity: 'WARNING',
-        title: 'Agendamentos Detectados no e-SUS Regulação',
-        message: `Atenção: Foram identificados ${esusMatches.length} agendamento(s) para o médico no e-SUS Regulação no período selecionado nos mesmos dias/horários (${distinctProcs.join(', ')}). Verifique os limites de horário e capacidade do profissional para evitar sobrecarga assistencial.`,
-        details: {
-          totalAppointments: esusMatches.length,
-          sampleDates: distinctDates,
-          procedures: distinctProcs,
-          units: distinctUnits,
-        },
-      });
-    }
-
-    const hasBlockingConflict = conflicts.some((c) => c.severity === 'BLOCKING');
-    const hasWarning = conflicts.some((c) => c.severity === 'WARNING');
-
-    return {
-      hasBlockingConflict,
-      hasWarning,
-      conflicts,
-    };
+  async checkConflicts(params: Parameters<ScheduleConflictService['checkConflicts']>[0]) {
+    return this.conflictService.checkConflicts(params);
   }
 
-  /**
-   * 2.1 Validação Anti-Conflito de Horário do Profissional (Bloqueio ao Salvar)
-   */
   private async validateAntiConflict(
-    doctorId: string,
-    startDate: string,
-    endDate: string,
-    startTime: string,
-    endTime: string,
-    daysOfWeek: string[],
-    excludeScheduleId?: string,
+    ...args: Parameters<ScheduleConflictService['validateAntiConflict']>
   ) {
-    const check = await this.checkConflicts({
-      doctorId,
-      startDate,
-      endDate,
-      startTime,
-      endTime,
-      daysOfWeek,
-      excludeScheduleId,
-    });
-
-    const blocking = check.conflicts.find((c) => c.severity === 'BLOCKING');
-    if (blocking) {
-      throw new BadRequestException(blocking.message);
-    }
+    return this.conflictService.validateAntiConflict(...args);
   }
 
-  /**
-   * 2.2 Validação da Capacidade do Turno vs Soma do Tempo de Atendimento
-   */
-  private validateTurnCapacity(
-    startTime: string,
-    endTime: string,
-    firstTimeQty: number,
-    firstTimeMins: number,
-    returnQty: number,
-    returnMins: number,
-    regulatorQty: number,
-    regulatorMins: number,
-  ) {
-    const startMins = this.timeToMinutes(startTime);
-    const endMins = this.timeToMinutes(endTime);
-    const turnMinutes = endMins - startMins;
-
-    if (turnMinutes <= 0) {
-      throw new BadRequestException('O horário final deve ser posterior ao horário inicial.');
-    }
-
-    const totalConfiguredMinutes =
-      (firstTimeQty || 0) * (firstTimeMins || 0) +
-      (returnQty || 0) * (returnMins || 0) +
-      (regulatorQty || 0) * (regulatorMins || 0);
-
-    if (totalConfiguredMinutes > turnMinutes) {
-      const formatTime = (mins: number) => {
-        const h = Math.floor(mins / 60);
-        const m = mins % 60;
-        return h > 0 ? `${h}h${m > 0 ? ` ${m}min` : ''}` : `${m}min`;
-      };
-
-      throw new BadRequestException(
-        `A soma do tempo de atendimento configurado para as vagas (${formatTime(totalConfiguredMinutes)} - ${totalConfiguredMinutes} min) excede o intervalo total do turno (${formatTime(turnMinutes)} - ${turnMinutes} min). É necessário aumentar o intervalo de tempo entre a hora inicial e hora final da escala ou diminuir o tempo de atendimento por vaga.`,
-      );
-    }
-  }
-
-  /**
-   * 3. Gerador de Slots/Vagas Recorrentes com Quebra Automática em Blocos Contínuos
-   */
-  private generateSlots(
-    scheduleId: string,
-    startDateStr: string,
-    endDateStr: string,
-    startTimeStr: string,
-    endTimeStr: string,
-    daysOfWeek: string[],
-    firstTimeQty: number,
-    firstTimeMins: number,
-    returnQty: number,
-    returnMins: number,
-    regulatorQty: number,
-    regulatorMins: number,
-    autoSlotSplit: boolean,
-    blockedDates: string[] = [],
-  ) {
-    const slots: Array<typeof schema.scheduleSlots.$inferInsert> = [];
-    const now = new Date().toISOString();
-
-    const start = new Date(`${startDateStr}T00:00:00`);
-    const end = new Date(`${endDateStr}T00:00:00`);
-
-    const current = new Date(start);
-
-    while (current <= end) {
-      const year = current.getFullYear();
-      const month = String(current.getMonth() + 1).padStart(2, '0');
-      const day = String(current.getDate()).padStart(2, '0');
-      const dateStr = `${year}-${month}-${day}`;
-
-      const dayOfWeekName = DAY_MAP[current.getDay()];
-
-      if (daysOfWeek.includes(dayOfWeekName) && !blockedDates.includes(dateStr)) {
-        let currentSlotMinutes = this.timeToMinutes(startTimeStr);
-
-        // Bloco 1: PRIMEIRA_VEZ
-        for (let i = 0; i < firstTimeQty; i++) {
-          const slotTime = autoSlotSplit ? this.minutesToTime(currentSlotMinutes) : startTimeStr;
-          slots.push({
-            id: randomUUID(),
-            scheduleId,
-            date: dateStr,
-            time: slotTime,
-            slotType: 'PRIMEIRA_VEZ',
-            status: 'DISPONIVEL',
-            createdAt: now,
-            updatedAt: now,
-          });
-          if (autoSlotSplit) {
-            currentSlotMinutes += firstTimeMins || 15;
-          }
-        }
-
-        // Bloco 2: RETORNO (sequencial contínuo)
-        for (let i = 0; i < returnQty; i++) {
-          const slotTime = autoSlotSplit ? this.minutesToTime(currentSlotMinutes) : startTimeStr;
-          slots.push({
-            id: randomUUID(),
-            scheduleId,
-            date: dateStr,
-            time: slotTime,
-            slotType: 'RETORNO',
-            status: 'DISPONIVEL',
-            createdAt: now,
-            updatedAt: now,
-          });
-          if (autoSlotSplit) {
-            currentSlotMinutes += returnMins || 10;
-          }
-        }
-
-        // Bloco 3: RESERVA_REGULADOR (ao final do turno)
-        for (let i = 0; i < regulatorQty; i++) {
-          const slotTime = autoSlotSplit ? this.minutesToTime(currentSlotMinutes) : startTimeStr;
-          slots.push({
-            id: randomUUID(),
-            scheduleId,
-            date: dateStr,
-            time: slotTime,
-            slotType: 'RESERVA_REGULADOR',
-            status: 'DISPONIVEL',
-            createdAt: now,
-            updatedAt: now,
-          });
-          if (autoSlotSplit) {
-            currentSlotMinutes += regulatorMins || 15;
-          }
-        }
-      }
-
-      current.setDate(current.getDate() + 1);
-    }
-
-    return slots;
-  }
-
-  /**
-   * 4. Listagem de Agendas com Filtros e Permissão de Coordenador
-   */
   async findAll(
     user: AuthUser,
     query?: {
@@ -1203,7 +715,7 @@ export class SchedulesService {
       throw new BadRequestException('Profissional selecionado não encontrado ou inativo.');
     }
 
-    const isLinked = this.isDoctorInCenter(doctor, executingHealthCenterId);
+    const isLinked = isDoctorInCenter(doctor, executingHealthCenterId);
     if (!isLinked) {
       throw new BadRequestException(
         `O profissional "${doctor.user?.name || doctor.crm}" não possui vínculo ativo com a unidade executante "${healthCenter.name}".`
@@ -1282,7 +794,7 @@ export class SchedulesService {
       }
 
       // 5. Habilitação do Profissional para o Procedimento
-      const isAllowed = this.isDoctorAllowedForProcedure(doctor, procData, scheduleType);
+      const isAllowed = isDoctorAllowedForProcedure(doctor, procData, scheduleType);
       if (!isAllowed) {
         throw new BadRequestException(
           `O profissional "${doctor.user?.name || doctor.crm}" não possui autorização ou especialidade compatível para realizar o procedimento "${procData.name}".`
@@ -1349,7 +861,7 @@ export class SchedulesService {
       }
 
       const anyAllowed = enabled.some((proc) =>
-        this.isDoctorAllowedForProcedure(doctor, proc, scheduleType),
+        isDoctorAllowedForProcedure(doctor, proc, scheduleType),
       );
       if (!anyAllowed) {
         throw new BadRequestException(
@@ -1406,7 +918,7 @@ export class SchedulesService {
     }
 
     // Validação de horário
-    if (this.timeToMinutes(dto.startTime) >= this.timeToMinutes(dto.endTime)) {
+    if (timeToMinutes(dto.startTime) >= timeToMinutes(dto.endTime)) {
       throw new BadRequestException('O horário final deve ser posterior ao horário inicial.');
     }
 
@@ -1421,7 +933,7 @@ export class SchedulesService {
     );
 
     // Validação da capacidade do turno vs soma do tempo de atendimento configurado
-    this.validateTurnCapacity(
+    validateTurnCapacity(
       dto.startTime,
       dto.endTime,
       dto.firstTimeQuantity || 0,
@@ -1476,7 +988,7 @@ export class SchedulesService {
     });
 
     // Gera os slots
-    const slots = this.generateSlots(
+    const slots = generateSlots(
       scheduleId,
       dto.startDate,
       dto.endDate,
@@ -1541,7 +1053,7 @@ export class SchedulesService {
     );
 
     // Valida capacidade do turno vs soma do tempo de atendimento configurado
-    this.validateTurnCapacity(
+    validateTurnCapacity(
       startTime,
       endTime,
       firstTimeQuantity,
@@ -1625,7 +1137,7 @@ export class SchedulesService {
       if (datesChanged || startTimeChanged) {
         const deltaDays = diffIsoDays(existing.startDate, startDate);
         const deltaMinutes = startTimeChanged
-          ? this.timeToMinutes(startTime) - this.timeToMinutes(existing.startTime)
+          ? timeToMinutes(startTime) - timeToMinutes(existing.startTime)
           : 0;
         const isSingleDaySchedule = startDate === endDate;
 
@@ -1655,7 +1167,7 @@ export class SchedulesService {
 
           const newSlotTime =
             deltaMinutes !== 0
-              ? this.minutesToTime(Math.max(0, this.timeToMinutes(slot.time) + deltaMinutes))
+              ? minutesToTime(Math.max(0, timeToMinutes(slot.time) + deltaMinutes))
               : slot.time;
 
           if (newSlotDate !== slot.date || newSlotTime !== slot.time) {
@@ -2013,7 +1525,7 @@ export class SchedulesService {
     }
 
     const now = new Date().toISOString();
-    const confirmationToken = request.confirmationToken || this.generateConfirmationToken();
+    const confirmationToken = request.confirmationToken || generateConfirmationToken();
     const doctorName = slot.schedule.doctor?.user?.name || 'Profissional';
     const unitName = slot.schedule.executingHealthCenter?.name || 'Unidade Executante';
 
@@ -2067,3 +1579,4 @@ export class SchedulesService {
     };
   }
 }
+
