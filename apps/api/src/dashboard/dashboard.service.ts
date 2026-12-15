@@ -1,10 +1,11 @@
-import { Injectable, Inject, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Injectable, Inject, Optional } from '@nestjs/common';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '../database';
 import { eq, and, or, sql, desc, asc, inArray, gte, lte } from 'drizzle-orm';
 import { CreateNoticeDto } from './dto/create-notice.dto';
 import { UpdateNoticeDto } from './dto/update-notice.dto';
-import { randomUUID } from 'crypto';
+import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
+import { DashboardNoticesService } from './dashboard-notices.service';
 
 @Injectable()
 export class DashboardService {
@@ -12,63 +13,36 @@ export class DashboardService {
   private regulatorSummaryInFlight: Promise<any> | null = null;
   private static readonly REGULATOR_CACHE_TTL_MS = 10_000;
 
+  private readonly noticesService: DashboardNoticesService;
+
   constructor(
     @Inject('DATABASE_CONNECTION')
     private readonly db: NodePgDatabase<typeof schema>,
-  ) {}
+    @Optional()
+    noticesService?: DashboardNoticesService,
+  ) {
+    this.noticesService = noticesService ?? new DashboardNoticesService(db);
+  }
 
   /**
    * Retorna os KPIs, alertas e itens recentes consolidados para o perfil ativo do usuário
    */
-  async getSummary(user: any) {
+  async getSummary(user: AuthenticatedUser) {
     const profileName = user.activeProfileName || '';
     const profileLower = profileName.toLowerCase();
-    const isAdminProfile = profileLower.includes('administrador');
-    const isRegulator = profileLower.includes('regulador');
-    const isSolicitor = profileLower.includes('solicitante');
-    const isCoordinator = profileName === 'Coordenador de Unidade';
-    const isDoctor = profileName === 'Médico';
-    const isReceptionist = profileName === 'Recepcionista';
-    const hasAdminAccess = Boolean(user.permissions?.includes('admin:access'));
-
     const today = new Date().toISOString().split('T')[0];
 
-    // 1. Visão explícita do perfil ativo antes do fallback por permissão
-    if (isAdminProfile) {
-      return this.getAdminSummary();
-    }
+    const strategies: Array<{ match: boolean; execute: () => Promise<any> }> = [
+      { match: profileLower.includes('administrador'), execute: () => this.getAdminSummary() },
+      { match: profileLower.includes('regulador'), execute: () => this.getRegulatorSummary() },
+      { match: profileLower.includes('solicitante'), execute: () => this.getSolicitorSummary(user.healthCenterId ?? undefined) },
+      { match: profileName === 'Coordenador de Unidade', execute: () => this.getCoordinatorSummary(user.healthCenterId ?? undefined, today) },
+      { match: profileName === 'Médico', execute: () => this.getDoctorSummary(user.id, today) },
+      { match: profileName === 'Recepcionista', execute: () => this.getReceptionistSummary(user.healthCenterId ?? undefined, today) },
+    ];
 
-    // 2. Visão do Regulador
-    if (isRegulator) {
-      return this.getRegulatorSummary();
-    }
-
-    // 3. Visão do Solicitante (UBS)
-    if (isSolicitor) {
-      return this.getSolicitorSummary(user.healthCenterId);
-    }
-
-    // 4. Visão do Coordenador de Unidade
-    if (isCoordinator) {
-      return this.getCoordinatorSummary(user.healthCenterId, today);
-    }
-
-    // 5. Visão do Médico
-    if (isDoctor) {
-      return this.getDoctorSummary(user.id, today);
-    }
-
-    // 6. Visão do Recepcionista
-    if (isReceptionist) {
-      return this.getReceptionistSummary(user.healthCenterId, today);
-    }
-
-    // Fallback: painel administrativo geral
-    if (hasAdminAccess) {
-      return this.getAdminSummary();
-    }
-
-    return this.getAdminSummary();
+    const matched = strategies.find((strategy) => strategy.match);
+    return matched ? matched.execute() : this.getAdminSummary();
   }
 
   // =========================================================================
@@ -728,189 +702,19 @@ export class DashboardService {
   /**
    * Retorna os avisos ativos para o usuário (Globais ou direcionados à sua Unidade)
    */
-  async getNotices(user: any) {
-    const healthCenterId = user.healthCenterId;
-
-    const query = this.db
-      .select({
-        id: schema.dashboardNotices.id,
-        title: schema.dashboardNotices.title,
-        content: schema.dashboardNotices.content,
-        type: schema.dashboardNotices.type,
-        scope: schema.dashboardNotices.scope,
-        healthCenterId: schema.dashboardNotices.healthCenterId,
-        authorId: schema.dashboardNotices.authorId,
-        isPinned: schema.dashboardNotices.isPinned,
-        isActive: schema.dashboardNotices.isActive,
-        expiresAt: schema.dashboardNotices.expiresAt,
-        createdAt: schema.dashboardNotices.createdAt,
-        updatedAt: schema.dashboardNotices.updatedAt,
-        authorName: schema.users.name,
-        authorAvatar: schema.users.avatar,
-        healthCenterName: schema.healthCenters.name,
-      })
-      .from(schema.dashboardNotices)
-      .innerJoin(schema.users, eq(schema.dashboardNotices.authorId, schema.users.id))
-      .leftJoin(schema.healthCenters, eq(schema.dashboardNotices.healthCenterId, schema.healthCenters.id))
-      .where(
-        and(
-          eq(schema.dashboardNotices.isActive, true),
-          or(
-            sql`${schema.dashboardNotices.expiresAt} IS NULL`,
-            gte(schema.dashboardNotices.expiresAt, new Date().toISOString()),
-          ),
-          healthCenterId
-            ? or(
-                eq(schema.dashboardNotices.scope, 'GLOBAL'),
-                eq(schema.dashboardNotices.healthCenterId, healthCenterId),
-              )
-            : eq(schema.dashboardNotices.scope, 'GLOBAL'),
-        ),
-      )
-      .orderBy(desc(schema.dashboardNotices.isPinned), desc(schema.dashboardNotices.createdAt));
-
-    return query;
+  async getNotices(user: AuthenticatedUser) {
+    return this.noticesService.getNotices(user);
   }
 
-  /**
-   * Criação de novo aviso (apenas Administradores e Coordenadores de Unidade)
-   */
-  async createNotice(user: any, dto: CreateNoticeDto) {
-    const profileName = user.activeProfileName || '';
-    const isAdmin = user.permissions?.includes('admin:access') || profileName === 'Administrador';
-    const isCoordinator = profileName === 'Coordenador de Unidade';
-
-    if (!isAdmin && !isCoordinator) {
-      throw new ForbiddenException('Apenas Administradores e Coordenadores de Unidade podem publicar avisos.');
-    }
-
-    let targetScope = dto.scope || 'GLOBAL';
-    let targetHealthCenterId = dto.healthCenterId || null;
-
-    // Coordenador só pode publicar para sua própria unidade
-    if (!isAdmin && isCoordinator) {
-      if (!user.healthCenterId) {
-        throw new ForbiddenException('Coordenador deve estar vinculado a uma unidade de saúde para criar avisos.');
-      }
-      targetScope = 'HEALTH_CENTER';
-      targetHealthCenterId = user.healthCenterId;
-    }
-
-    const id = randomUUID();
-    const now = new Date().toISOString();
-
-    await this.db.insert(schema.dashboardNotices).values({
-      id,
-      title: dto.title,
-      content: dto.content,
-      type: dto.type || 'INFO',
-      scope: targetScope,
-      healthCenterId: targetHealthCenterId,
-      authorId: user.id,
-      isPinned: dto.isPinned ?? false,
-      isActive: true,
-      expiresAt: dto.expiresAt || null,
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    return this.findOneNotice(id);
+  async createNotice(user: AuthenticatedUser, dto: CreateNoticeDto) {
+    return this.noticesService.createNotice(user, dto);
   }
 
-  /**
-   * Atualização de aviso
-   */
-  async updateNotice(user: any, id: string, dto: UpdateNoticeDto) {
-    const notice = await this.findOneNotice(id);
-    const profileName = user.activeProfileName || '';
-    const isAdmin = user.permissions?.includes('admin:access') || profileName === 'Administrador';
-    const isAuthor = notice.authorId === user.id;
-
-    if (!isAdmin && !isAuthor) {
-      throw new ForbiddenException('Você não tem permissão para editar este aviso.');
-    }
-
-    // Não-administradores não podem elevar escopo para GLOBAL nem redirecionar aviso para outra unidade
-    let nextScope: string | undefined = dto.scope;
-    let nextHealthCenterId: string | null | undefined = dto.healthCenterId;
-    if (!isAdmin) {
-      if (dto.scope && dto.scope === 'GLOBAL') {
-        throw new ForbiddenException('Apenas Administradores podem publicar avisos globais.');
-      }
-      if (
-        dto.healthCenterId !== undefined &&
-        dto.healthCenterId !== user.healthCenterId
-      ) {
-        throw new ForbiddenException('Você só pode vincular avisos à sua própria unidade de saúde.');
-      }
-      nextScope = notice.scope;
-      nextHealthCenterId = notice.healthCenterId;
-    }
-
-    const now = new Date().toISOString();
-    await this.db
-      .update(schema.dashboardNotices)
-      .set({
-        ...(dto.title ? { title: dto.title } : {}),
-        ...(dto.content ? { content: dto.content } : {}),
-        ...(dto.type ? { type: dto.type } : {}),
-        ...(nextScope ? { scope: nextScope } : {}),
-        ...(nextHealthCenterId !== undefined ? { healthCenterId: nextHealthCenterId } : {}),
-        ...(dto.isPinned !== undefined ? { isPinned: dto.isPinned } : {}),
-        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-        ...(dto.expiresAt !== undefined ? { expiresAt: dto.expiresAt } : {}),
-        updatedAt: now,
-      })
-      .where(eq(schema.dashboardNotices.id, id));
-
-    return this.findOneNotice(id);
+  async updateNotice(user: AuthenticatedUser, id: string, dto: UpdateNoticeDto) {
+    return this.noticesService.updateNotice(user, id, dto);
   }
 
-  /**
-   * Remoção de aviso
-   */
-  async deleteNotice(user: any, id: string) {
-    const notice = await this.findOneNotice(id);
-    const profileName = user.activeProfileName || '';
-    const isAdmin = user.permissions?.includes('admin:access') || profileName === 'Administrador';
-    const isAuthor = notice.authorId === user.id;
-
-    if (!isAdmin && !isAuthor) {
-      throw new ForbiddenException('Você não tem permissão para remover este aviso.');
-    }
-
-    await this.db.delete(schema.dashboardNotices).where(eq(schema.dashboardNotices.id, id));
-    return { success: true, message: 'Aviso removido com sucesso.' };
-  }
-
-  private async findOneNotice(id: string) {
-    const [notice] = await this.db
-      .select({
-        id: schema.dashboardNotices.id,
-        title: schema.dashboardNotices.title,
-        content: schema.dashboardNotices.content,
-        type: schema.dashboardNotices.type,
-        scope: schema.dashboardNotices.scope,
-        healthCenterId: schema.dashboardNotices.healthCenterId,
-        authorId: schema.dashboardNotices.authorId,
-        isPinned: schema.dashboardNotices.isPinned,
-        isActive: schema.dashboardNotices.isActive,
-        expiresAt: schema.dashboardNotices.expiresAt,
-        createdAt: schema.dashboardNotices.createdAt,
-        updatedAt: schema.dashboardNotices.updatedAt,
-        authorName: schema.users.name,
-        authorAvatar: schema.users.avatar,
-        healthCenterName: schema.healthCenters.name,
-      })
-      .from(schema.dashboardNotices)
-      .innerJoin(schema.users, eq(schema.dashboardNotices.authorId, schema.users.id))
-      .leftJoin(schema.healthCenters, eq(schema.dashboardNotices.healthCenterId, schema.healthCenters.id))
-      .where(eq(schema.dashboardNotices.id, id));
-
-    if (!notice) {
-      throw new NotFoundException('Aviso não encontrado.');
-    }
-
-    return notice;
+  async deleteNotice(user: AuthenticatedUser, id: string) {
+    return this.noticesService.deleteNotice(user, id);
   }
 }
