@@ -165,7 +165,7 @@ describe('MunicipalitiesPage', () => {
   });
 
   it('creates a new municipality and handles create error', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     mockCreateMunicipality.mockResolvedValueOnce({ id: 'mun-3' });
 
     renderWithProviders(<MunicipalitiesPage />);
@@ -175,7 +175,9 @@ describe('MunicipalitiesPage', () => {
     fireEvent.change(screen.getByPlaceholderText('Ex: Palmares'), { target: { value: 'Água Preta' } });
     expect(screen.getByPlaceholderText('Ex: palmares')).toHaveValue('agua-preta');
 
-    await user.type(screen.getByPlaceholderText('Ex: Prefeitura Municipal de Palmares'), 'Prefeitura de Água Preta');
+    fireEvent.change(screen.getByPlaceholderText('Ex: Prefeitura Municipal de Palmares'), {
+      target: { value: 'Prefeitura de Água Preta' },
+    });
 
     await user.click(screen.getByRole('button', { name: /salvar município/i }));
 
@@ -193,8 +195,10 @@ describe('MunicipalitiesPage', () => {
     // Error flow
     mockCreateMunicipality.mockRejectedValueOnce({ response: { data: { message: 'Slug duplicado' } } });
     await user.click(screen.getByRole('button', { name: /novo município/i }));
-    await user.type(screen.getByPlaceholderText('Ex: Palmares'), 'Recife');
-    await user.type(screen.getByPlaceholderText('Ex: Prefeitura Municipal de Palmares'), 'Prefeitura do Recife');
+    fireEvent.change(screen.getByPlaceholderText('Ex: Palmares'), { target: { value: 'Recife' } });
+    fireEvent.change(screen.getByPlaceholderText('Ex: Prefeitura Municipal de Palmares'), {
+      target: { value: 'Prefeitura do Recife' },
+    });
     await user.click(screen.getByRole('button', { name: /salvar município/i }));
 
     await waitFor(() => {

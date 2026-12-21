@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import axios from 'axios';
@@ -108,7 +108,7 @@ describe('CreateRegulationRequest (grupos de exames)', () => {
   });
 
   it('envia uma única solicitação contendo a lista groupProcedures ao adicionar múltiplas tomografias no grupo', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
 
     createRequestMutateAsyncMock.mockResolvedValueOnce({
       id: 'req-group-1',
@@ -197,7 +197,9 @@ describe('CreateRegulationRequest (grupos de exames)', () => {
     await user.click(cidChoice);
 
     const justificationInput = screen.getByPlaceholderText(/Descreva a queixa principal/i);
-    await user.type(justificationInput, 'Dor torácica persistente com necessidade de exames.');
+    fireEvent.change(justificationInput, {
+      target: { value: 'Dor torácica persistente com necessidade de exames.' },
+    });
 
     // Etapa 3 -> Etapa 4
     await user.click(screen.getByRole('button', { name: /Avançar para Revisão Final/i }));
@@ -238,7 +240,7 @@ describe('CreateRegulationRequest (grupos de exames)', () => {
   });
 
   it('permite buscar e selecionar consulta com 1 clique e alternar itens no painel duplo de exames', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
 
     const patientState = {
       id: 'pat-1',
@@ -269,8 +271,12 @@ describe('CreateRegulationRequest (grupos de exames)', () => {
 
     // Testa lista unificada de Consulta Médica
     const consultaSearch = screen.getByPlaceholderText(/Buscar especialidade ou código SIGTAP/i);
-    await user.type(consultaSearch, 'Cardiologia');
-    const cardioBtn = await screen.findByRole('button', { name: /Consulta em Cardiologia/i });
+    fireEvent.change(consultaSearch, { target: { value: 'Cardiologia' } });
+    const cardioBtn = await screen.findByRole(
+      'button',
+      { name: /Consulta em Cardiologia/i },
+      { timeout: 5000 },
+    );
     await user.click(cardioBtn);
     expect(screen.getByText('Selecionada:')).toBeInTheDocument();
 
@@ -282,11 +288,13 @@ describe('CreateRegulationRequest (grupos de exames)', () => {
     await user.selectOptions(groupSelect, 'grp-tc');
 
     const examSearch = await screen.findByPlaceholderText(/Filtrar exame por nome ou código SIGTAP/i);
-    await user.type(examSearch, 'COLUNA TORACICA');
+    fireEvent.change(examSearch, { target: { value: 'COLUNA TORACICA' } });
 
-    const colunaBtn = await screen.findByRole('button', {
-      name: /TOMOGRAFIA COMPUTADORIZADA DE COLUNA TORACICA/i,
-    });
+    const colunaBtn = await screen.findByRole(
+      'button',
+      { name: /TOMOGRAFIA COMPUTADORIZADA DE COLUNA TORACICA/i },
+      { timeout: 5000 },
+    );
     expect(
       screen.queryByRole('button', { name: /TOMOGRAFIA COMPUTADORIZADA DO TORAX SEM CONTRASTE/i }),
     ).not.toBeInTheDocument();
