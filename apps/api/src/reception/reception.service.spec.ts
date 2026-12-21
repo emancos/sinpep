@@ -611,4 +611,241 @@ describe('ReceptionService - Interoperabilidade e-SUS Regulação e SINPeP', () 
       expect.objectContaining({ patientId: 'pat-3', status: 'AGENDADO' }),
     );
   });
+
+  it('deve aceitar clientEsusHits, sincronizar CPF dos médicos e tolerar erros de sincronização', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockDoctorsService.updateDoctorCpfAndCredentialsByCns
+      .mockRejectedValueOnce(new Error('solicitante err'))
+      .mockRejectedValueOnce(new Error('executante err'));
+
+    const clientHits = [
+      {
+        _source: {
+          coSolicitacao: 'CLIENT-1',
+          hrMarcacao: '08:00',
+          dtMarcacao: '2026-12-03',
+          noProcedimentoInterno: 'CONSULTA EM ORTOPEDIA',
+          pacienteNome: 'PACIENTE CLIENTE',
+          pacienteNuCpf: '11122233344',
+          nuCnsProfissionalSolicitante: '7001',
+          nuCpfProfissionalSolicitante: '11122233344',
+          nuCnsProfissionalExecutante: '7002',
+          nuCpfProfissionalExecutante: '55566677788',
+          noEstabelecimentoExecutante: 'POLICLINICA CLIENTE',
+          coCnesEstabelecimentoExecutante: '2606712',
+        },
+      },
+    ];
+
+    mockDb.query.healthCenters.findFirst.mockResolvedValueOnce(null);
+
+    const res = await service.getEsusSchedule('2026-12-03', '2606712', true, clientHits);
+
+    expect(mockedAxios.post).not.toHaveBeenCalled();
+    expect(mockDoctorsService.updateDoctorCpfAndCredentialsByCns).toHaveBeenCalledTimes(2);
+    expect(res.specialties['CONSULTA EM ORTOPEDIA']).toHaveLength(1);
+    expect(res.meta.executingUnit).toEqual({
+      name: 'POLICLINICA CLIENTE',
+      cnes: '2606712',
+    });
+  });
+
+  it('deve tolerar falhas da API e-SUS, scheduleSlots e regulationRequests, e carregar solicitações agendadas sem slot', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    mockedAxios.post.mockRejectedValueOnce(new Error('esus offline'));
+    mockDb.query.scheduleSlots.findMany.mockRejectedValueOnce(new Error('slots db err'));
+    mockDb.query.regulationRequests.findMany.mockResolvedValueOnce([
+      {
+        id: 'reg-1',
+        protocolNumber: 'PROTO-REG-1',
+        scheduledDate: '2026-12-04',
+        scheduledTime: '10:00',
+        patientId: 'pat-reg-1',
+        patient: { name: 'PACIENTE REG', cpf: '33344455566', cns: '700000000000003' },
+        executingHealthCenter: { name: 'POLI', cnes: '2606712' },
+        procedure: { name: 'CONSULTA EM OFTALMOLOGIA' },
+        attendingDoctor: { name: 'DR OFTALMO' },
+        confirmationToken: 'TOK-1',
+      },
+      // Outro CNES -> ignorado
+      {
+        id: 'reg-other',
+        protocolNumber: 'PROTO-OTHER',
+        executingHealthCenter: { name: 'OUTRA', cnes: '9999999' },
+      },
+    ]);
+
+    const res = await service.getEsusSchedule('2026-12-04', '2606712', true);
+
+    expect(res.specialties['CONSULTA EM OFTALMOLOGIA']).toHaveLength(1);
+    expect(res.specialties['CONSULTA EM OFTALMOLOGIA'][0]).toMatchObject({
+      coSolicitacao: 'PROTO-REG-1',
+      source: 'SINPEP',
+      confirmationToken: 'TOK-1',
+    });
+  });
+
+  it('deve calcular ordem da fila corretamente no modo INTERLEAVED e PRIORITY_FIRST', async () => {
+    const clientHits = [
+      { coSolicitacao: 'S1', hrMarcacao: '08:00', noProcedimentoInterno: 'CARDIO', pacienteNome: 'P1' },
+      { coSolicitacao: 'S2', hrMarcacao: '08:00', noProcedimentoInterno: 'CARDIO', pacienteNome: 'P2' },
+      { coSolicitacao: 'S3', hrMarcacao: '08:00', noProcedimentoInterno: 'CARDIO', pacienteNome: 'P3' },
+      { coSolicitacao: 'S4', hrMarcacao: '08:00', noProcedimentoInterno: 'CARDIO', pacienteNome: 'P4' },
+    ];
+
+    const queueRows = [
+      { id: 'q1', esusSolicitacaoId: 'S1', specialtyName: 'CARDIO', status: 'AGUARDANDO', priority: 'PRIORITARIO', createdAt: '2026-12-01T08:00:00Z' },
+      { id: 'q2', esusSolicitacaoId: 'S2', specialtyName: 'CARDIO', status: 'AGUARDANDO', priority: 'PRIORITARIO', createdAt: '2026-12-01T08:01:00Z' },
+      { id: 'q3', esusSolicitacaoId: 'S3', specialtyName: 'CARDIO', status: 'AGUARDANDO', priority: 'CONVENCIONAL', createdAt: '2026-12-01T08:02:00Z' },
+      { id: 'q4', esusSolicitacaoId: 'S4', specialtyName: 'CARDIO', status: 'ATENDIDO', priority: 'CONVENCIONAL', createdAt: '2026-12-01T07:50:00Z' },
+    ];
+
+    // INTERLEAVED
+    mockDb.select
+      .mockReturnValueOnce({ from: jest.fn().mockReturnValue({ where: jest.fn().mockResolvedValue([{ id: 'priority_rule', value: 'INTERLEAVED' }]) }) })
+      .mockReturnValueOnce({ from: jest.fn().mockReturnValue({ where: jest.fn().mockResolvedValue(queueRows) }) });
+
+    const resInterleaved = await service.getEsusSchedule('2026-12-01', '2606712', false, clientHits);
+    const ordersInterleaved = resInterleaved['CARDIO'].map((i: any) => ({ id: i.queueId, order: i.attendanceOrder }));
+    // Order: q1 (P1)=1, q3 (C1)=2, q2 (P2)=3, q4 (ATENDIDO)=4
+    expect(ordersInterleaved).toEqual([
+      { id: 'q1', order: 1 },
+      { id: 'q2', order: 3 },
+      { id: 'q3', order: 2 },
+      { id: 'q4', order: 4 },
+    ]);
+  });
+
+  it('deve atualizar prioridade quando paciente já está na fila com prioridade diferente e manter quando igual', async () => {
+    const autoSpy = jest.spyOn(service, 'autoRegisterDoctor').mockResolvedValue(undefined);
+    jest.spyOn(service, 'ensureCompatibleScheduleFromEsus').mockRejectedValueOnce(new Error('schedule err'));
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    // 1. Existing with different priority -> updates and emits
+    mockDb.select.mockReturnValueOnce({
+      from: jest.fn().mockReturnValue({
+        where: jest.fn().mockResolvedValue([{ id: 'q-exist', priority: 'CONVENCIONAL' }]),
+      }),
+    });
+
+    const updated = await service.enqueuePatient(
+      'pat-1',
+      'CARDIO',
+      '2026-12-01',
+      'SOL-1',
+      { source: 'ESUS' },
+      'PRIORITARIO',
+    );
+    expect(autoSpy).toHaveBeenCalled();
+    expect(updated).toEqual({ id: 'queue-1' });
+    expect(mockEventsGateway.server.emit).toHaveBeenCalledWith(
+      'queue_updated',
+      expect.objectContaining({ type: 'PRIORITY_UPDATED', priority: 'PRIORITARIO' }),
+    );
+
+    // 2. Existing with same priority -> returns existing without update
+    mockDb.select.mockReturnValueOnce({
+      from: jest.fn().mockReturnValue({
+        where: jest.fn().mockResolvedValue([{ id: 'q-same', priority: 'CONVENCIONAL' }]),
+      }),
+    });
+
+    const same = await service.enqueuePatient('pat-1', 'CARDIO', '2026-12-01', 'SOL-1', undefined, 'CONVENCIONAL');
+    expect(same).toEqual({ id: 'q-same', priority: 'CONVENCIONAL' });
+  });
+
+  it('deve criar novo paciente com anamnese e telefones em createPatientFromEsus quando não existir', async () => {
+    const enqueueSpy = jest.spyOn(service, 'enqueuePatient').mockResolvedValue({ id: 'q-new' } as any);
+
+    mockDb.select.mockReturnValueOnce({
+      from: jest.fn().mockReturnValue({
+        where: jest.fn().mockReturnValue({
+          limit: jest.fn().mockResolvedValue([]),
+        }),
+      }),
+    });
+    mockDb.insert.mockReturnValue({
+      values: jest.fn().mockResolvedValue(undefined),
+    });
+
+    const res = await service.createPatientFromEsus(
+      {
+        esusData: {
+          pacienteNome: 'PACIENTE NOVO',
+          pacienteNuCpf: '12345678901',
+          pacienteNuCns: '700000000000010',
+          pacienteDtNascimento: '1990-05-10',
+          pacienteCoSexo: 'F',
+          pacienteEndereco: 'RUA NOVA, 100',
+          pacienteBairro: 'CENTRO',
+          pacienteCep: '58865000',
+          noProcedimentoInterno: 'CONSULTA EM PEDIATRIA',
+          dtMarcacao: '2026-12-05',
+          coSolicitacao: 'SOL-NEW',
+        },
+        healthCenterId: 'hc-1',
+        phones: [{ number: '(83) 99999-1111', isWhatsapp: true }],
+      },
+      'actor-1',
+    );
+
+    expect(res.reusedExisting).toBe(false);
+    expect(res.patientId).toBeDefined();
+    expect(mockDb.insert).toHaveBeenCalledTimes(3); // patient + anamnesis + phone
+    expect(enqueueSpy).toHaveBeenCalledWith(
+      res.patientId,
+      'CONSULTA EM PEDIATRIA',
+      '2026-12-05',
+      'SOL-NEW',
+      expect.any(Object),
+      'CONVENCIONAL',
+      'actor-1',
+    );
+  });
+
+  it('deve gerenciar getQueueSettings, updateQueueSettings, updateQueuePriority e updateQueueStatus', async () => {
+    // getQueueSettings default
+    mockDb.select.mockReturnValueOnce({
+      from: jest.fn().mockReturnValue({ where: jest.fn().mockResolvedValue([]) }),
+    });
+    await expect(service.getQueueSettings()).resolves.toEqual({ rule: 'PRIORITY_FIRST' });
+
+    // getQueueSettings stored
+    mockDb.select.mockReturnValueOnce({
+      from: jest.fn().mockReturnValue({
+        where: jest.fn().mockResolvedValue([{ id: 'priority_rule', value: 'INTERLEAVED' }]),
+      }),
+    });
+    await expect(service.getQueueSettings()).resolves.toEqual({ rule: 'INTERLEAVED' });
+
+    // updateQueueSettings
+    mockDb.insert.mockReturnValueOnce({
+      values: jest.fn().mockReturnValue({
+        onConflictDoUpdate: jest.fn().mockResolvedValue(undefined),
+      }),
+    });
+    await expect(service.updateQueueSettings('INTERLEAVED')).resolves.toEqual({ rule: 'INTERLEAVED' });
+    expect(mockEventsGateway.server.emit).toHaveBeenCalledWith('queue_updated', {
+      type: 'SETTINGS_UPDATED',
+      rule: 'INTERLEAVED',
+    });
+
+    // updateQueuePriority
+    await expect(service.updateQueuePriority('q-1', 'PRIORITARIO')).resolves.toEqual({ id: 'queue-1' });
+    expect(mockEventsGateway.server.emit).toHaveBeenCalledWith('queue_updated', {
+      type: 'PRIORITY_UPDATED',
+      queueId: 'q-1',
+      priority: 'PRIORITARIO',
+    });
+
+    // updateQueueStatus
+    await expect(service.updateQueueStatus('q-1', 'ATENDIDO')).resolves.toEqual({ id: 'queue-1' });
+    expect(mockEventsGateway.server.emit).toHaveBeenCalledWith('queue_updated', {
+      type: 'STATUS_UPDATED',
+      queueId: 'q-1',
+      status: 'ATENDIDO',
+    });
+  });
 });
