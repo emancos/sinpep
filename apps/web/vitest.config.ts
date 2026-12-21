@@ -11,6 +11,22 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     css: false,
     testTimeout: 10000,
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'html', 'json-summary'],
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: [
+        'src/main.tsx',
+        'src/i18n.ts',
+        'src/config/**',
+        'src/test/**',
+        'src/**/__tests__/**',
+        'src/**/*.spec.{ts,tsx}',
+        'src/**/*.test.{ts,tsx}',
+        'src/**/*.d.ts',
+        'src/hooks/types.ts',
+        'src/pages/Public/**',
+      ],
+    },
   },
 });
-
