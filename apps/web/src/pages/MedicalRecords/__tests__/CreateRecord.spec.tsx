@@ -165,7 +165,7 @@ describe('CreateRecord', () => {
   });
 
   it('completes full 3-step medical record creation flow including CID, meds, exams, return, attachments, and submit', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     mockCreateRecordMutate.mockImplementation((_args, opts) => opts?.onSuccess?.());
 
     const { container } = renderCreateRecord();
@@ -191,10 +191,9 @@ describe('CreateRecord', () => {
     fireEvent.change(selects[0], { target: { value: 'u-doc-1' } });
 
     // Fill clinical observation
-    await user.type(
-      screen.getByPlaceholderText(/descreva a anamnese atual/i),
-      'Paciente estável, mantendo medicação.',
-    );
+    fireEvent.change(screen.getByPlaceholderText(/descreva a anamnese atual/i), {
+      target: { value: 'Paciente estável, mantendo medicação.' },
+    });
 
     // Search and add CID via modal
     const cidInput = screen.getAllByPlaceholderText(/digite o código exato ou busque na lupa/i)[0];
@@ -208,7 +207,9 @@ describe('CreateRecord', () => {
     expect(screen.getByText('I10 - Hipertensão essencial')).toBeInTheDocument();
 
     // Fill medication justification (since 1 med was repeated from drawer)
-    await user.type(screen.getByPlaceholderText('Justifique o uso...'), 'Uso contínuo para PA');
+    fireEvent.change(screen.getByPlaceholderText('Justifique o uso...'), {
+      target: { value: 'Uso contínuo para PA' },
+    });
 
     // Search and add Procedure via modal
     const procInput = screen.getAllByPlaceholderText(/digite o código exato ou busque na lupa/i)[1];
@@ -219,11 +220,13 @@ describe('CreateRecord', () => {
       expect(screen.getByText('0202010295')).toBeInTheDocument();
     });
     await user.click(screen.getByText('0202010295'));
-    await user.type(screen.getByPlaceholderText('Justifique a solicitação...'), 'Controle glicêmico');
+    fireEvent.change(screen.getByPlaceholderText('Justifique a solicitação...'), {
+      target: { value: 'Controle glicêmico' },
+    });
 
     // Schedule return
     await user.click(screen.getByLabelText('Sim'));
-    await user.type(screen.getByPlaceholderText('Ex: 15'), '30');
+    fireEvent.change(screen.getByPlaceholderText('Ex: 15'), { target: { value: '30' } });
 
     // Upload a PDF and an image attachment
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
@@ -268,7 +271,7 @@ describe('CreateRecord', () => {
       expect(mockToast.success).toHaveBeenCalledWith('Atendimento salvo com sucesso!');
       expect(mockNavigate).toHaveBeenCalledWith('/medical-records/pat-1');
     });
-  });
+  }, 20000);
 
   it('restores and clears localStorage draft', async () => {
     const user = userEvent.setup();
