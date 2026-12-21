@@ -1,0 +1,33 @@
+name: SINPeP - Tests & Coverage Bounds (70%-85%)
+
+on:
+  pull_request:
+    branches: ["main"]
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  test-and-coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run API tests with coverage
+        run: npm --prefix apps/api run test:cov
+
+      - name: Run Web tests with coverage
+        run: npm --prefix apps/web run test:cov
+
+      - name: Verify 70%-85% coverage bounds
+        run: npm run test:check-bounds

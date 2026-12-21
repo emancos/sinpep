@@ -27,6 +27,10 @@ export default defineConfig({
         'src/hooks/types.ts',
         'src/pages/Public/**',
       ],
+      thresholds: {
+        statements: 70,
+        lines: 70,
+      },
     },
   },
 });

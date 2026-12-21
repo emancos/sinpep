@@ -123,6 +123,12 @@
       "lcov",
       "json-summary"
     ],
+    "coverageThreshold": {
+      "global": {
+        "statements": 70,
+        "lines": 70
+      }
+    },
     "coverageDirectory": "../coverage",
     "testEnvironment": "node"
   },
