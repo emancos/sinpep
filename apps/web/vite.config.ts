@@ -13,8 +13,20 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules')) {
-            return 'vendor';
+          if (!id.includes('node_modules')) return;
+
+          // Core runtime loaded on initial entry
+          if (
+            id.includes('/react/') ||
+            id.includes('/react-dom/') ||
+            id.includes('/react-router') ||
+            id.includes('/scheduler/')
+          ) {
+            return 'react-vendor';
+          }
+
+          if (id.includes('/@tanstack/react-query/')) {
+            return 'query-vendor';
           }
         },
       },

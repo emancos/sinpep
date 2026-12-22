@@ -27,7 +27,8 @@ import {
   Activity,
   BookOpen,
 } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { Suspense, useState, useEffect } from 'react';
+import { RouteLoadingFallback } from './RouteLoadingFallback';
 import { Breadcrumb } from './Breadcrumb';
 import { NotificationBell } from './NotificationBell';
 import { ThemeToggle } from './ThemeToggle';
@@ -641,7 +642,9 @@ export const Layout = () => {
 
         {/* Content Area */}
         <main className="flex-1 overflow-y-auto min-h-0 p-3 lg:p-6 pb-20 md:pb-6 relative">
-          <Outlet />
+          <Suspense fallback={<RouteLoadingFallback />}>
+            <Outlet />
+          </Suspense>
         </main>
 
         {/* Switch Profile Modal */}
