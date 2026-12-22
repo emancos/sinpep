@@ -69,7 +69,7 @@ describe('useRequests hooks', () => {
     vi.mocked(axios.delete).mockResolvedValueOnce({ data: {} });
 
     const w = createHookWrapper();
-    const list = renderHook(() => useRequests({ page: 1 }), { wrapper: w });
+    const list = renderHook(() => useRequests({ page: 1, limit: 10 }), { wrapper: w });
     const one = renderHook(() => useRequest('req1'), { wrapper: w });
     const ficha = renderHook(() => useSisregFicha('123', true), { wrapper: w });
     const recips = renderHook(() => useEmailRecipients(), { wrapper: w });

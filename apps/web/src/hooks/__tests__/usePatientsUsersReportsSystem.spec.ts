@@ -72,7 +72,7 @@ describe('usePatients hooks', () => {
     vi.mocked(api.delete).mockResolvedValueOnce({ data: {} });
 
     const w = createHookWrapper();
-    const list = renderHook(() => usePatients({ page: 1 }), { wrapper: w });
+    const list = renderHook(() => usePatients({ page: 1, limit: 10 }), { wrapper: w });
     const one = renderHook(() => usePatient('p1'), { wrapper: w });
     const hist = renderHook(() => usePatientEditHistory('p1'), { wrapper: w });
     await waitFor(() => expect(list.result.current.isSuccess).toBe(true));

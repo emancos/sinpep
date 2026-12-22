@@ -73,7 +73,7 @@ describe('useProcedures hooks', () => {
       expect(result.current.data).toEqual({ data: [{ id: 'p1' }], total: 1 });
 
       resetTestAuth();
-      const { result: unauth } = renderHook(() => useProcedures({ page: 1 }), {
+      const { result: unauth } = renderHook(() => useProcedures({ page: 1, limit: 10 }), {
         wrapper: createHookWrapper(),
       });
       expect(unauth.current.fetchStatus).toBe('idle');

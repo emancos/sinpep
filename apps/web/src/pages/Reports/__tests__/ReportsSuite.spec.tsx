@@ -1,4 +1,3 @@
-import React from 'react';
 import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderWithProviders, setTestAuth } from '../../../test/test-utils';
@@ -189,11 +188,11 @@ describe('Reports Module Suite', () => {
 
   it('renders DescriptiveChartCard and EnrichedLegend', () => {
     renderWithProviders(
-      <DescriptiveChartCard title="Título Gráfico" subtitle="Subtítulo" description="Descrição detalhada">
+      <DescriptiveChartCard title="Título Gráfico" badge="Subtítulo" description="Descrição detalhada">
         <EnrichedLegend
           items={[
-            { label: 'Item A', value: 10, color: '#2563eb' },
-            { label: 'Item B', value: 30, color: '#10b981' },
+            { label: 'Item A', count: 10, color: '#2563eb' },
+            { label: 'Item B', count: 30, color: '#10b981' },
           ]}
         />
       </DescriptiveChartCard>,

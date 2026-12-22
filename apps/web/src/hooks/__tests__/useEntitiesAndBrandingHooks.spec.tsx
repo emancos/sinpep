@@ -85,7 +85,7 @@ describe('useHealthAgents & useHealthCenters', () => {
     vi.mocked(api.delete).mockResolvedValueOnce({ data: {} });
 
     const w = createHookWrapper();
-    const q = renderHook(() => useHealthAgents({ page: 1 }), { wrapper: w });
+    const q = renderHook(() => useHealthAgents({ page: 1, limit: 10 }), { wrapper: w });
     await waitFor(() => expect(q.result.current.isSuccess).toBe(true));
 
     const c = renderHook(() => useCreateHealthAgent(), { wrapper: w });
@@ -116,7 +116,7 @@ describe('useHealthAgents & useHealthCenters', () => {
     vi.mocked(api.delete).mockResolvedValueOnce({ data: {} });
 
     const w = createHookWrapper();
-    const list = renderHook(() => useHealthCenters({ page: 1 }), { wrapper: w });
+    const list = renderHook(() => useHealthCenters({ page: 1, limit: 10 }), { wrapper: w });
     const one = renderHook(() => useHealthCenter('hc1'), { wrapper: w });
     await waitFor(() => expect(list.result.current.isSuccess).toBe(true));
     await waitFor(() => expect(one.result.current.isSuccess).toBe(true));
