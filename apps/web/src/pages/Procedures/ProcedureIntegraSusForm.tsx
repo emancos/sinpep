@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import axios from 'axios';
+import api from '../../services/api';
 import {
     useProcedure,
     useProcedureGroups,
@@ -18,8 +18,6 @@ import {
     Database,
     Layers
 } from 'lucide-react';
-
-const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
 interface ProcedureFormState {
     code: string;
@@ -168,10 +166,8 @@ export const ProcedureIntegraSusForm: React.FC<{
 
         setIsDirectSearching(true);
         try {
-            const token = localStorage.getItem('token');
-            const response = await axios.get(`${apiUrl}/procedures/integra-sus/search`, {
+            const response = await api.get('/procedures/integra-sus/search', {
                 params: { query },
-                headers: token ? { Authorization: `Bearer ${token}` } : {}
             });
             const results = response.data || [];
             if (Array.isArray(results) && results.length === 1) {

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import axios from 'axios';
+import api from '../../../services/api';
 import { CreatePatientModal } from '../CreatePatientModal';
 import { EnqueuePriorityModal } from '../EnqueuePriorityModal';
 import { SelectRoomModal } from '../SelectRoomModal';
@@ -12,7 +12,7 @@ const mockGetRooms = vi.fn();
 const mockAllocateRoom = vi.fn();
 const mockDeallocateRoom = vi.fn();
 
-vi.mock('axios', () => ({
+vi.mock('../../../services/api', () => ({
   default: {
     get: vi.fn(),
   },
@@ -41,7 +41,7 @@ describe('CreatePatientModal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     setTestAuth();
-    (axios.get as any).mockImplementation((url: string) => {
+    (api.get as any).mockImplementation((url: string) => {
       if (url.includes('/health-centers')) {
         return Promise.resolve({
           data: { data: [{ id: 'hc-1', name: 'UBS Central' }] },

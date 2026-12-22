@@ -1,41 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const {
-  mockAxiosGet,
-  mockAxiosPost,
-  mockCnesGet,
-  mockCnesInterceptors,
   mockApiGet,
   mockApiPost,
   mockQueryEsusOpenSearch,
-} = vi.hoisted(() => {
-  const interceptors: Array<(cfg: any) => any> = [];
-  return {
-    mockAxiosGet: vi.fn(),
-    mockAxiosPost: vi.fn(),
-    mockCnesGet: vi.fn(),
-    mockCnesInterceptors: interceptors,
-    mockApiGet: vi.fn(),
-    mockApiPost: vi.fn(),
-    mockQueryEsusOpenSearch: vi.fn(),
-  };
-});
-
-vi.mock('axios', () => ({
-  default: {
-    get: mockAxiosGet,
-    post: mockAxiosPost,
-    create: vi.fn(() => ({
-      get: mockCnesGet,
-      interceptors: {
-        request: {
-          use: vi.fn((fn: (cfg: any) => any) => {
-            mockCnesInterceptors.push(fn);
-          }),
-        },
-      },
-    })),
-  },
+} = vi.hoisted(() => ({
+  mockApiGet: vi.fn(),
+  mockApiPost: vi.fn(),
+  mockQueryEsusOpenSearch: vi.fn(),
 }));
 
 vi.mock('../api', () => ({
@@ -62,13 +34,12 @@ describe('cids service', () => {
     useAuthStore.setState({ token: 'cid-tok' });
   });
 
-  it('searches CID-10 codes with Bearer token', async () => {
-    mockAxiosGet.mockResolvedValueOnce({ data: [{ code: 'I10', description: 'Hipertensão' }] });
+  it('searches CID-10 codes via api client', async () => {
+    mockApiGet.mockResolvedValueOnce({ data: [{ code: 'I10', description: 'Hipertensão' }] });
     const res = await searchCids('I10');
     expect(res).toEqual([{ code: 'I10', description: 'Hipertensão' }]);
-    expect(mockAxiosGet).toHaveBeenCalledWith(expect.stringMatching(/\/cids$/), {
+    expect(mockApiGet).toHaveBeenCalledWith('/cids', {
       params: { search: 'I10' },
-      headers: { Authorization: 'Bearer cid-tok' },
     });
   });
 });
@@ -79,23 +50,16 @@ describe('cnes service', () => {
     useAuthStore.setState({ token: 'cnes-tok' });
   });
 
-  it('attaches token via request interceptor and queries estabelecimentos/profissionais', async () => {
-    expect(mockCnesInterceptors.length).toBeGreaterThan(0);
-    const reqInterceptor = mockCnesInterceptors[0];
-    expect(reqInterceptor({ headers: {} }).headers.Authorization).toBe('Bearer cnes-tok');
-
-    useAuthStore.setState({ token: null });
-    expect(reqInterceptor({ headers: {} }).headers.Authorization).toBeUndefined();
-
-    mockCnesGet.mockResolvedValueOnce({ data: { data: [], page: 1, limit: 10, total: 0, pages: 0 } });
+  it('queries estabelecimentos and profissionais via api client', async () => {
+    mockApiGet.mockResolvedValueOnce({ data: { data: [], page: 1, limit: 10, total: 0, pages: 0 } });
     await getEstabelecimentos({ cnes: '1234567' });
-    expect(mockCnesGet).toHaveBeenCalledWith('/health-centers/cnes/search', {
+    expect(mockApiGet).toHaveBeenCalledWith('/health-centers/cnes/search', {
       params: { cnes: '1234567' },
     });
 
-    mockCnesGet.mockResolvedValueOnce({ data: { data: [], page: 1, limit: 10, total: 0, pages: 0 } });
+    mockApiGet.mockResolvedValueOnce({ data: { data: [], page: 1, limit: 10, total: 0, pages: 0 } });
     await getProfissionais({ nome: 'João' });
-    expect(mockCnesGet).toHaveBeenCalledWith('/health-centers/cnes/professionals', {
+    expect(mockApiGet).toHaveBeenCalledWith('/health-centers/cnes/professionals', {
       params: { nome: 'João' },
     });
   });
@@ -105,8 +69,8 @@ describe('sisreg service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useAuthStore.setState({ token: 'sis-tok' });
-    mockAxiosGet.mockResolvedValue({ data: { ok: true } });
-    mockAxiosPost.mockResolvedValue({ data: { ok: true } });
+    mockApiGet.mockResolvedValue({ data: { ok: true } });
+    mockApiPost.mockResolvedValue({ data: { ok: true } });
   });
 
   it('calls all SISREG patient, procedures, centrais, items, vagas, and confirm endpoints', async () => {
@@ -117,18 +81,11 @@ describe('sisreg service', () => {
     await sisregService.verificarVagas({ pa: '0301010072' });
     await sisregService.confirmarSolicitacao({ codigo: '99' });
 
-    expect(mockAxiosGet).toHaveBeenCalledWith(expect.stringMatching(/\/sisreg\/patients\/12345678900$/), {
-      headers: { Authorization: 'Bearer sis-tok' },
-    });
-    expect(mockAxiosGet).toHaveBeenCalledWith(expect.stringMatching(/\/sisreg\/procedimentos$/), {
+    expect(mockApiGet).toHaveBeenCalledWith('/sisreg/patients/12345678900');
+    expect(mockApiGet).toHaveBeenCalledWith('/sisreg/procedimentos', {
       params: { cns: '700000000000001' },
-      headers: { Authorization: 'Bearer sis-tok' },
     });
-    expect(mockAxiosPost).toHaveBeenCalledWith(
-      expect.stringMatching(/\/sisreg\/confirmar$/),
-      { codigo: '99' },
-      { headers: { Authorization: 'Bearer sis-tok' } },
-    );
+    expect(mockApiPost).toHaveBeenCalledWith('/sisreg/confirmar', { codigo: '99' });
   });
 });
 

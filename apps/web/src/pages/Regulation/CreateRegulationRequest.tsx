@@ -25,10 +25,9 @@ import { useCreateRegulationRequest } from '../../hooks/useRegulation';
 import { useAuthStore } from '../../store/useAuthStore';
 import { BookSlotModal } from './BookSlotModal';
 import { RegulationRequestPrintModal } from './RegulationRequestPrintModal';
-import { apiUrl } from '../../services/api';
+import api from '../../services/api';
 import type { RegulationRequest } from '../../services/regulation';
 import { formatCPF, formatCNS, formatDateBR } from '../../utils/brazilianFormatters';
-import axios from 'axios';
 import { toast } from 'sonner';
 
 import {
@@ -110,8 +109,7 @@ export const CreateRegulationRequest: React.FC = () => {
     setIsSearchingPatient(true);
     setSearchExecuted(true);
     try {
-      const response = await axios.get(`${apiUrl}/patients`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const response = await api.get('/patients', {
         params: { search: query, limit: 10, page: 1 },
       });
       const results = response.data?.data || [];
@@ -190,9 +188,8 @@ export const CreateRegulationRequest: React.FC = () => {
     }
 
     setIsLoadingProcedures(true);
-    axios
-      .get(`${apiUrl}/procedures`, {
-        headers: { Authorization: `Bearer ${token}` },
+    api
+      .get('/procedures', {
         params: { procedureGroupId, limit: 500, includeInactive: 'false', requestingHealthCenterId: user?.healthCenterId },
       })
       .then((res) => {
@@ -286,9 +283,7 @@ export const CreateRegulationRequest: React.FC = () => {
     const handler = setTimeout(async () => {
       setIsSearchingCid(true);
       try {
-        const res = await axios.get(`${apiUrl}/cid10/search?q=${encodeURIComponent(cidSearchTerm.trim())}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const res = await api.get(`/cid10/search?q=${encodeURIComponent(cidSearchTerm.trim())}`);
         setCidResults(res.data || []);
       } catch (err) {
         console.error('Erro ao buscar CID-10:', err);
@@ -462,8 +457,7 @@ export const CreateRegulationRequest: React.FC = () => {
 
       if (targetProcId || targetGroupId) {
         try {
-          const slotsRes = await axios.get(`${apiUrl}/schedules/available-slots`, {
-            headers: { Authorization: `Bearer ${token}` },
+          const slotsRes = await api.get('/schedules/available-slots', {
             params: {
               procedureId: targetProcId || undefined,
               procedureGroupId: targetGroupId || undefined,

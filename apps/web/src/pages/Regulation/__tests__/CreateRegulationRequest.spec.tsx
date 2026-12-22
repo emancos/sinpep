@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import axios from 'axios';
+import api from '../../../services/api';
 import { CreateRegulationRequest } from '../CreateRegulationRequest';
 
 const createRequestMutateAsyncMock = vi.fn();
@@ -72,7 +72,7 @@ describe('CreateRegulationRequest (grupos de exames)', () => {
     vi.clearAllMocks();
     window.scrollTo = vi.fn();
 
-    vi.spyOn(axios, 'get').mockImplementation(async (url) => {
+    vi.spyOn(api, 'get').mockImplementation(async (url) => {
       if (String(url).includes('/procedures')) {
         return {
           data: {

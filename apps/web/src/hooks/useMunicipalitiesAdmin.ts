@@ -1,9 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import axios from 'axios';
+import api from '../services/api';
 import { useAuthStore } from '../store/useAuthStore';
 import type { MunicipalityBranding } from './useMunicipalityBranding';
-
-const apiUrl = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3000';
 
 export function useMunicipalities(search?: string) {
   const token = useAuthStore((state) => state.token);
@@ -11,8 +9,7 @@ export function useMunicipalities(search?: string) {
   return useQuery<MunicipalityBranding[]>({
     queryKey: ['admin-municipalities', search],
     queryFn: async () => {
-      const response = await axios.get<MunicipalityBranding[]>(`${apiUrl}/admin/brandings`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const response = await api.get<MunicipalityBranding[]>('/admin/brandings', {
         params: search ? { search } : {},
       });
       return response.data;
@@ -23,13 +20,10 @@ export function useMunicipalities(search?: string) {
 
 export function useCreateMunicipality() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
 
   return useMutation({
     mutationFn: async (data: Partial<MunicipalityBranding>) => {
-      const res = await axios.post(`${apiUrl}/admin/brandings`, data, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.post('/admin/brandings', data);
       return res.data;
     },
     onSuccess: () => {
@@ -41,13 +35,10 @@ export function useCreateMunicipality() {
 
 export function useUpdateMunicipality() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
 
   return useMutation({
     mutationFn: async ({ id, data }: { id: string; data: Partial<MunicipalityBranding> }) => {
-      const res = await axios.put(`${apiUrl}/admin/brandings/${id}`, data, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.put(`/admin/brandings/${id}`, data);
       return res.data;
     },
     onSuccess: () => {
@@ -59,13 +50,10 @@ export function useUpdateMunicipality() {
 
 export function useDeleteMunicipality() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
 
   return useMutation({
     mutationFn: async (id: string) => {
-      const res = await axios.delete(`${apiUrl}/admin/brandings/${id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.delete(`/admin/brandings/${id}`);
       return res.data;
     },
     onSuccess: () => {
@@ -77,16 +65,14 @@ export function useDeleteMunicipality() {
 
 export function useUploadCoatOfArms() {
   const queryClient = useQueryClient();
-  const token = useAuthStore((state) => state.token);
 
   return useMutation({
     mutationFn: async ({ id, file }: { id: string; file: File }) => {
       const formData = new FormData();
       formData.append('file', file);
 
-      const res = await axios.post(`${apiUrl}/admin/brandings/${id}/coat-of-arms`, formData, {
+      const res = await api.post(`/admin/brandings/${id}/coat-of-arms`, formData, {
         headers: {
-          Authorization: `Bearer ${token}`,
           'Content-Type': 'multipart/form-data',
         },
       });

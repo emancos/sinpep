@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
 import { Search, Loader2, X } from 'lucide-react';
-import { apiUrl } from '../../../services/api';
-import { useAuthStore } from '../../../store/useAuthStore';
+import api from '../../../services/api';
 
 interface Cid10Result {
   code: string;
@@ -20,7 +18,6 @@ export const Cid10SelectorInput: React.FC<Cid10SelectorInputProps> = ({
   onChange,
   disabled = false,
 }) => {
-  const token = useAuthStore((state) => state.token);
   const [searchTerm, setSearchTerm] = useState('');
   const [results, setResults] = useState<Cid10Result[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -34,9 +31,7 @@ export const Cid10SelectorInput: React.FC<Cid10SelectorInputProps> = ({
     const timer = setTimeout(async () => {
       setIsSearching(true);
       try {
-        const res = await axios.get(`${apiUrl}/cid10/search?q=${encodeURIComponent(searchTerm.trim())}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const res = await api.get(`/cid10/search?q=${encodeURIComponent(searchTerm.trim())}`);
         setResults(res.data || []);
       } catch {
         setResults([]);
@@ -46,7 +41,7 @@ export const Cid10SelectorInput: React.FC<Cid10SelectorInputProps> = ({
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [searchTerm, token, disabled]);
+  }, [searchTerm, disabled]);
 
   if (disabled) {
     return (

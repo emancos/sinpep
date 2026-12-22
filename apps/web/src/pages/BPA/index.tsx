@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import axios from 'axios';
+import api from '../../services/api';
 import {
   FileSpreadsheet,
   Download,
@@ -22,8 +22,6 @@ import { useAuthStore } from '../../store/useAuthStore';
 import { useBpaRecords, useBpaBatches, useBpaActions } from '../../hooks/useBpa';
 import { formatDateBR, formatDateTimeBR, formatCPF, formatCNS } from '../../utils/brazilianFormatters';
 import { toast } from 'sonner';
-
-const apiUrl = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3000';
 
 export default function BpaPage() {
   const { user, permissions, activeProfile, token } = useAuthStore();
@@ -50,9 +48,7 @@ export default function BpaPage() {
   const { data: unitsRaw } = useQuery<{ id: string; name: string; cnes: string }[]>({
     queryKey: ['bpa-units-list'],
     queryFn: async () => {
-      const res = await axios.get(`${apiUrl}/bpa/units`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await api.get('/bpa/units');
       return res.data;
     },
     enabled: Boolean(token),
@@ -176,15 +172,11 @@ export default function BpaPage() {
 
     try {
       const unitTarget = effectiveUnit || units[0]?.id || '';
-      const txtResult = await axios.post(
-        `${apiUrl}/bpa/export-txt`,
-        {
-          competencia: selectedMonth,
-          unitId: unitTarget,
-          records: bpaData.records,
-        },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      const txtResult = await api.post('/bpa/export-txt', {
+        competencia: selectedMonth,
+        unitId: unitTarget,
+        records: bpaData.records,
+      });
 
       await createBatch({
         competencia: selectedMonth,

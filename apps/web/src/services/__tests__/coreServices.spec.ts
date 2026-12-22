@@ -1,36 +1,34 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const {
-  mockAxiosGet,
-  mockAxiosPost,
-  mockAxiosPut,
-  mockAxiosPatch,
-  mockAxiosDelete,
   mockApiGet,
+  mockApiPost,
+  mockApiPut,
+  mockApiPatch,
+  mockApiDelete,
   mockQueryEsusOpenSearch,
 } = vi.hoisted(() => ({
-  mockAxiosGet: vi.fn(),
-  mockAxiosPost: vi.fn(),
-  mockAxiosPut: vi.fn(),
-  mockAxiosPatch: vi.fn(),
-  mockAxiosDelete: vi.fn(),
   mockApiGet: vi.fn(),
+  mockApiPost: vi.fn(),
+  mockApiPut: vi.fn(),
+  mockApiPatch: vi.fn(),
+  mockApiDelete: vi.fn(),
   mockQueryEsusOpenSearch: vi.fn(),
 }));
 
-vi.mock('axios', () => ({
-  default: {
-    get: mockAxiosGet,
-    post: mockAxiosPost,
-    put: mockAxiosPut,
-    patch: mockAxiosPatch,
-    delete: mockAxiosDelete,
-  },
-}));
+const mockAxiosGet = mockApiGet;
+const mockAxiosPost = mockApiPost;
+const mockAxiosPut = mockApiPut;
+const mockAxiosPatch = mockApiPatch;
+const mockAxiosDelete = mockApiDelete;
 
 vi.mock('../api', () => ({
   default: {
     get: mockApiGet,
+    post: mockApiPost,
+    put: mockApiPut,
+    patch: mockApiPatch,
+    delete: mockApiDelete,
   },
 }));
 
@@ -230,13 +228,10 @@ describe('reportsService', () => {
     await reportsService.getReceptionAttendance({ date: '2026-04-01' });
 
     expect(mockAxiosGet).toHaveBeenCalledTimes(9);
+    expect(mockAxiosGet).toHaveBeenCalledWith('/reports/epidemiological');
     expect(mockAxiosGet).toHaveBeenCalledWith(
-      expect.stringMatching(/\/reports\/epidemiological$/),
-      { headers: { Authorization: 'Bearer rep-tok' } },
-    );
-    expect(mockAxiosGet).toHaveBeenCalledWith(
-      expect.stringMatching(/\/reports\/reception-attendance$/),
-      { headers: { Authorization: 'Bearer rep-tok' }, params: { date: '2026-04-01' } },
+      '/reports/reception-attendance',
+      { params: { date: '2026-04-01' } },
     );
   });
 

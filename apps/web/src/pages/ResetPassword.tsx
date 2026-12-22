@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
-import axios from 'axios';
+import api from '../services/api';
 import { Lock, Loader, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -34,8 +34,7 @@ export default function ResetPassword() {
 
  try {
  setIsLoading(true);
- const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
- await axios.post(`${apiUrl}/auth/reset-password`, { token, password });
+ await api.post('/auth/reset-password', { token, password });
  setSuccess(true);
  toast.success('Senha redefinida com sucesso!');
  

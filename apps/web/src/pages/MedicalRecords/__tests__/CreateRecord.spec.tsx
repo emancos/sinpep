@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
-import axios from 'axios';
+import api from '../../../services/api';
 import { CreateRecord } from '../CreateRecord';
 import { renderWithProviders, setTestAuth } from '../../../test/test-utils';
 
@@ -30,7 +30,7 @@ vi.mock('sonner', () => ({
   },
 }));
 
-vi.mock('axios', () => ({
+vi.mock('../../../services/api', () => ({
   default: {
     get: vi.fn(),
   },
@@ -132,7 +132,7 @@ describe('CreateRecord', () => {
     localStorage.clear();
     setTestAuth({ permissions: ['admin:access', 'medical-records:write'] });
     mockUsePatient.mockReturnValue({ data: samplePatient });
-    (axios.get as any).mockImplementation((url: string) => {
+    (api.get as any).mockImplementation((url: string) => {
       if (url.includes('/cid10/search')) {
         return Promise.resolve({
           data: [{ id: '1', code: 'I10', description: 'Hipertensão essencial' }],

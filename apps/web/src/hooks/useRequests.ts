@@ -1,9 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import axios from 'axios';
+import api from '../services/api';
 import { useAuthStore } from '../store/useAuthStore';
 import type { PaginationParams, PaginatedResponse } from './types';
-
-const apiUrl = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3000';
 
 export interface RequestHistory {
  id: string;
@@ -101,8 +99,7 @@ export const useRequests = (params: PaginationParams) => {
  return useQuery<PaginatedResponse<Request>>({
  queryKey: ['requests', params],
  queryFn: async () => {
- const response = await axios.get(`${apiUrl}/requests`, {
- headers: { Authorization: `Bearer ${token}` },
+ const response = await api.get('/requests', {
  params: {
  ...params,
  _t: new Date().getTime(),
@@ -120,9 +117,7 @@ export const useRequest = (id: string) => {
  return useQuery<Request>({
  queryKey: ['requests', id],
  queryFn: async () => {
- const response = await axios.get(`${apiUrl}/requests/${id}`, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const response = await api.get(`/requests/${id}`);
  return response.data;
  },
  enabled: !!token && !!id,
@@ -130,14 +125,12 @@ export const useRequest = (id: string) => {
 };
 
 export const useCreateRequest = () => {
- const token = useAuthStore((state) => state.token);
  const queryClient = useQueryClient();
 
  return useMutation<Request, Error, FormData>({
  mutationFn: async (formData) => {
- const response = await axios.post(`${apiUrl}/requests`, formData, {
+ const response = await api.post('/requests', formData, {
  headers: {
- Authorization: `Bearer ${token}`,
  'Content-Type': 'multipart/form-data',
  },
  });
@@ -150,14 +143,11 @@ export const useCreateRequest = () => {
 };
 
 export const useUpdateRequest = () => {
- const token = useAuthStore((state) => state.token);
  const queryClient = useQueryClient();
 
  return useMutation<Request, Error, { id: string; data: UpdateRequestInput }>({
  mutationFn: async ({ id, data }) => {
- const response = await axios.put(`${apiUrl}/requests/${id}`, data, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const response = await api.put(`/requests/${id}`, data);
  return response.data;
  },
  onSuccess: (_, variables) => {
@@ -168,7 +158,6 @@ export const useUpdateRequest = () => {
 };
 
 export const useUpdateRequestStatus = () => {
- const token = useAuthStore((state) => state.token);
  const queryClient = useQueryClient();
 
  return useMutation<
@@ -177,12 +166,9 @@ export const useUpdateRequestStatus = () => {
  { id: string; status: string; notes?: string; sisregCode?: string; regnutsCode?: string; scheduledLocation?: string; regulatoryCenter?: string }
  >({
  mutationFn: async ({ id, status, notes, sisregCode, regnutsCode, scheduledLocation, regulatoryCenter }) => {
- const response = await axios.patch(
- `${apiUrl}/requests/${id}/status`,
+ const response = await api.patch(
+ `/requests/${id}/status`,
  { status, notes, sisregCode, regnutsCode, scheduledLocation, regulatoryCenter },
- {
- headers: { Authorization: `Bearer ${token}` },
- },
  );
  return response.data;
  },
@@ -194,14 +180,11 @@ export const useUpdateRequestStatus = () => {
 };
 
 export const useDeleteRequest = () => {
- const token = useAuthStore((state) => state.token);
  const queryClient = useQueryClient();
 
  return useMutation<void, Error, string>({
  mutationFn: async (id) => {
- await axios.delete(`${apiUrl}/requests/${id}`, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ await api.delete(`/requests/${id}`);
  },
  onSuccess: () => {
  queryClient.invalidateQueries({ queryKey: ['requests'] });
@@ -243,7 +226,6 @@ export interface UpdateRequestInput {
 }
 
 export const useImportSchedules = () => {
- const token = useAuthStore((state) => state.token);
  const queryClient = useQueryClient();
 
  return useMutation<
@@ -255,9 +237,8 @@ export const useImportSchedules = () => {
  const formData = new FormData();
  formData.append('file', file);
 
- const response = await axios.post(`${apiUrl}/requests/import-schedules`, formData, {
+ const response = await api.post('/requests/import-schedules', formData, {
  headers: {
- Authorization: `Bearer ${token}`,
  'Content-Type': 'multipart/form-data',
  },
  });
@@ -275,9 +256,7 @@ export const useSisregFicha = (code: string | undefined, enabled: boolean) => {
  return useQuery<any>({
  queryKey: ['sisreg-ficha', code],
  queryFn: async () => {
- const response = await axios.get(`${apiUrl}/sisreg/requests/${code}/ficha`, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const response = await api.get(`/sisreg/requests/${code}/ficha`);
  return response.data;
  },
  enabled: !!token && !!code && enabled,
@@ -290,9 +269,7 @@ export const useEmailRecipients = () => {
  return useQuery<{ id: string; email: string; name?: string }[]>({
  queryKey: ['email-recipients'],
  queryFn: async () => {
- const response = await axios.get(`${apiUrl}/requests/email-recipients`, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const response = await api.get('/requests/email-recipients');
  return response.data;
  },
  enabled: !!token,
@@ -300,7 +277,6 @@ export const useEmailRecipients = () => {
 };
 
 export const useSendRequestEmail = () => {
- const token = useAuthStore((state) => state.token);
  const queryClient = useQueryClient();
 
  return useMutation<
@@ -309,9 +285,7 @@ export const useSendRequestEmail = () => {
  { id: string; recipientEmail: string; subject?: string; body?: string }
  >({
  mutationFn: async ({ id, ...data }) => {
- const response = await axios.post(`${apiUrl}/requests/${id}/send-email`, data, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const response = await api.post(`/requests/${id}/send-email`, data);
  return response.data;
  },
  onSuccess: (_, variables) => {

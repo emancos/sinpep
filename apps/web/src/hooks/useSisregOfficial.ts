@@ -1,8 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import axios from 'axios';
+import api from '../services/api';
 import { useAuthStore } from '../store/useAuthStore';
-
-const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
 export interface SisregExtractionItem {
  id: string;
@@ -54,14 +52,12 @@ export interface NotificationItem {
 
 export const useExtractOfficial = () => {
  const queryClient = useQueryClient();
- const token = useAuthStore((state: any) => state.token);
 
  return useMutation({
  mutationFn: async ({ startDate, endDate }: { startDate: string; endDate: string }) => {
- const response = await axios.post<SisregExtraction>(
- `${apiUrl}/sisreg/official/extract`,
+ const response = await api.post<SisregExtraction>(
+ '/sisreg/official/extract',
  { startDate, endDate },
- { headers: { Authorization: `Bearer ${token}` } }
  );
  return response.data;
  },
@@ -78,9 +74,7 @@ export const useOfficialExtractions = () => {
  return useQuery<SisregExtraction[]>({
  queryKey: ['sisreg-extractions'],
  queryFn: async () => {
- const response = await axios.get(`${apiUrl}/sisreg/official/extractions`, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const response = await api.get('/sisreg/official/extractions');
  return response.data;
  },
  enabled: !!token,
@@ -93,9 +87,7 @@ export const useOfficialExtractionById = (id: string | null) => {
  return useQuery<SisregExtraction>({
  queryKey: ['sisreg-extraction', id],
  queryFn: async () => {
- const response = await axios.get(`${apiUrl}/sisreg/official/extractions/${id}`, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const response = await api.get(`/sisreg/official/extractions/${id}`);
  return response.data;
  },
  enabled: !!token && !!id,
@@ -108,9 +100,7 @@ export const useNotifications = () => {
  return useQuery<NotificationItem[]>({
  queryKey: ['notifications'],
  queryFn: async () => {
- const response = await axios.get(`${apiUrl}/sisreg/notifications`, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const response = await api.get('/sisreg/notifications');
  return response.data;
  },
  enabled: !!token,
@@ -124,9 +114,7 @@ export const useOfficialAppointmentDetails = (code: string | undefined) => {
  return useQuery<any>({
  queryKey: ['sisreg-official-details', code],
  queryFn: async () => {
- const response = await axios.get(`${apiUrl}/sisreg/official/details/${code}`, {
- headers: { Authorization: `Bearer ${token}` },
- });
+ const response = await api.get(`/sisreg/official/details/${code}`);
  return response.data;
  },
  enabled: !!token && !!code,

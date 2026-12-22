@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import axios from 'axios';
+import api from '../services/api';
 import { Mail, Loader, ArrowLeft } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -18,8 +18,7 @@ export default function ForgotPassword() {
 
  try {
  setIsLoading(true);
- const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
- const response = await axios.post(`${apiUrl}/auth/forgot-password`, { email });
+ const response = await api.post('/auth/forgot-password', { email });
  setSuccess(true);
  toast.success(response.data.message || 'Se o email estiver cadastrado, você receberá um link de recuperação em breve.');
  } catch (error: any) {

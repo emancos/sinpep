@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import axios from 'axios';
+import api from '../services/api';
 import {
     Lock,
     Mail,
@@ -49,8 +49,6 @@ export const Login: React.FC = () => {
     const queryClient = useQueryClient();
     const { theme, setTheme } = useTheme();
 
-    const apiUrl = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3333';
-
     // Se já estiver autenticado com token válido, redireciona diretamente
     useEffect(() => {
         if (isAuthenticated && token && !isTokenExpired(token)) {
@@ -67,7 +65,7 @@ export const Login: React.FC = () => {
         setLoading(true);
 
         try {
-            const response = await axios.post(`${apiUrl}/auth/login`, {
+            const response = await api.post('/auth/login', {
                 email,
                 password,
             });
@@ -131,8 +129,8 @@ export const Login: React.FC = () => {
 
             // Se o perfil selecionado for diferente do que foi emitido inicialmente no login
             if (pendingAuth.activeProfile?.id !== profile.id) {
-                const response = await axios.post(
-                    `${apiUrl}/auth/select-profile`,
+                const response = await api.post(
+                    '/auth/select-profile',
                     { profileId: profile.id },
                     {
                         headers: {

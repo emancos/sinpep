@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
-import axios from 'axios';
-import { useAuthStore } from '../../store/useAuthStore';
+import api from '../../services/api';
 import { Search, X, Check, Loader2 } from 'lucide-react';
 
 interface Cid10SelectProps {
@@ -16,8 +15,6 @@ export const Cid10Select: React.FC<Cid10SelectProps> = ({ label, value, onChange
   const [modalSearchTerm, setModalSearchTerm] = useState('');
   const [debouncedModalSearchTerm, setDebouncedModalSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const { token } = useAuthStore();
-  const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
   React.useEffect(() => {
     const handler = setTimeout(() => setDebouncedModalSearchTerm(modalSearchTerm), 400);
@@ -29,9 +26,7 @@ export const Cid10Select: React.FC<Cid10SelectProps> = ({ label, value, onChange
     if (searchTerm.length >= 3) {
       const timeoutId = setTimeout(async () => {
         try {
-          const res = await axios.get(`${apiUrl}/cid10/search?q=${searchTerm}`, {
-            headers: { Authorization: `Bearer ${token}` }
-          });
+          const res = await api.get(`/cid10/search?q=${searchTerm}`);
           const exactMatch = res.data.find((item: any) => 
             item.code.replace('.', '').toLowerCase() === searchTerm.replace('.', '').toLowerCase()
           );
@@ -45,15 +40,13 @@ export const Cid10Select: React.FC<Cid10SelectProps> = ({ label, value, onChange
       }, 500);
       return () => clearTimeout(timeoutId);
     }
-  }, [searchTerm, value, onChange, apiUrl, token]);
+  }, [searchTerm, value, onChange]);
 
   // For modal search
   const { data: results, isLoading, isFetching } = useQuery({
     queryKey: ['cid10-search-modal', debouncedModalSearchTerm],
     queryFn: async () => {
-      const res = await axios.get(`${apiUrl}/cid10/search?q=${debouncedModalSearchTerm}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await api.get(`/cid10/search?q=${debouncedModalSearchTerm}`);
       return res.data;
     },
     enabled: isModalOpen,

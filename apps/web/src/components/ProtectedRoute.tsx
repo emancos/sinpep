@@ -1,12 +1,11 @@
 import { useEffect } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import axios from 'axios';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuthStore } from '../store/useAuthStore';
 import { isTokenExpired } from '../utils/token';
-import { handleUnauthorizedSession, apiUrl } from '../services/api';
+import api, { handleUnauthorizedSession } from '../services/api';
 import { useSessionMonitor } from '../hooks/useSessionMonitor';
 
 interface ProtectedRouteProps {
@@ -36,9 +35,7 @@ export const ProtectedRoute = ({ requiredPermission }: ProtectedRouteProps) => {
   const { data: profile, isLoading, isError } = useQuery({
     queryKey: ['auth-me', token],
     queryFn: async () => {
-      const response = await axios.get(`${apiUrl}/auth/me`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await api.get('/auth/me');
       return response.data;
     },
     enabled: isValidSession,

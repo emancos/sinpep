@@ -2,13 +2,17 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import axios from 'axios';
+import api from '../../services/api';
 import { toast } from 'sonner';
 import ResetPassword from '../ResetPassword';
 
 const mockNavigate = vi.fn();
 
-vi.mock('axios');
+vi.mock('../../services/api', () => ({
+  default: {
+    post: vi.fn(),
+  },
+}));
 vi.mock('sonner', () => ({
   toast: {
     success: vi.fn(),
@@ -56,11 +60,11 @@ describe('ResetPassword Page', () => {
     await user.click(screen.getByRole('button', { name: /redefinir senha/i }));
 
     expect(toast.error).toHaveBeenCalledWith('As senhas não coincidem.');
-    expect(axios.post).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
   });
 
   it('deve enviar POST /auth/reset-password e exibir confirmação de sucesso', async () => {
-    vi.mocked(axios.post).mockResolvedValueOnce({ data: { message: 'ok' } });
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { message: 'ok' } });
 
     const user = userEvent.setup();
     renderResetPassword('/reset-password?token=token-valido-123');
@@ -70,7 +74,7 @@ describe('ResetPassword Page', () => {
     await user.click(screen.getByRole('button', { name: /redefinir senha/i }));
 
     await waitFor(() => {
-      expect(axios.post).toHaveBeenCalledWith(
+      expect(api.post).toHaveBeenCalledWith(
         expect.stringContaining('/auth/reset-password'),
         { token: 'token-valido-123', password: 'NovaSenha123!' },
       );

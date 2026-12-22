@@ -5,7 +5,6 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createHookWrapper, createTestQueryClient, setTestAuth } from '../../test/test-utils';
 import api from '../../services/api';
-import axios from 'axios';
 import {
   useHealthAgents,
   useDeleteHealthAgent,
@@ -45,20 +44,12 @@ import {
 } from '../useSpecialties';
 
 vi.mock('../../services/api', () => ({
+  apiUrl: 'http://localhost:3000',
   default: {
     get: vi.fn(),
     post: vi.fn(),
     put: vi.fn(),
     patch: vi.fn(),
-    delete: vi.fn(),
-  },
-}));
-
-vi.mock('axios', () => ({
-  default: {
-    get: vi.fn(),
-    post: vi.fn(),
-    put: vi.fn(),
     delete: vi.fn(),
   },
 }));
@@ -177,12 +168,12 @@ describe('useMunicipalitiesAdmin & useMunicipalityBranding', () => {
   });
 
   it('queries and mutates municipalities admin endpoints', async () => {
-    vi.mocked(axios.get).mockResolvedValueOnce({ data: [{ id: 'm1', slug: 'cidade' }] });
-    vi.mocked(axios.post)
+    vi.mocked(api.get).mockResolvedValueOnce({ data: [{ id: 'm1', slug: 'cidade' }] });
+    vi.mocked(api.post)
       .mockResolvedValueOnce({ data: { id: 'm2' } })
       .mockResolvedValueOnce({ data: { coatOfArmsUrl: '/uploads/coat.png' } });
-    vi.mocked(axios.put).mockResolvedValueOnce({ data: { id: 'm1' } });
-    vi.mocked(axios.delete).mockResolvedValueOnce({ data: { ok: true } });
+    vi.mocked(api.put).mockResolvedValueOnce({ data: { id: 'm1' } });
+    vi.mocked(api.delete).mockResolvedValueOnce({ data: { ok: true } });
 
     const w = createHookWrapper();
     const q = renderHook(() => useMunicipalities('cid'), { wrapper: w });
@@ -201,11 +192,11 @@ describe('useMunicipalitiesAdmin & useMunicipalityBranding', () => {
       await up.result.current.mutateAsync({ id: 'm1', file });
     });
 
-    expect(axios.delete).toHaveBeenCalled();
+    expect(api.delete).toHaveBeenCalled();
   });
 
   it('resolves municipality branding from URL param and getAssetUrl helper', async () => {
-    vi.mocked(axios.get).mockResolvedValueOnce({
+    vi.mocked(api.get).mockResolvedValueOnce({
       data: { id: 'm1', slug: 'fortaleza', name: 'Fortaleza', coatOfArmsUrl: '/uploads/f.png' },
     });
 

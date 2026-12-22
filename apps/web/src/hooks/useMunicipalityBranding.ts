@@ -1,8 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import axios from 'axios';
 import { useLocation } from 'react-router-dom';
-
-const apiUrl = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3000';
+import api, { apiUrl } from '../services/api';
 
 export interface MunicipalityBranding {
   id: string;
@@ -74,7 +72,7 @@ export function useMunicipalityBranding() {
   const { data, isLoading, isError } = useQuery<MunicipalityBranding>({
     queryKey: ['municipality-branding', activeSlug],
     queryFn: async () => {
-      const response = await axios.get<MunicipalityBranding>(`${apiUrl}/public/branding`, {
+      const response = await api.get<MunicipalityBranding>('/public/branding', {
         params: activeSlug ? { m: activeSlug } : {},
       });
       return response.data;

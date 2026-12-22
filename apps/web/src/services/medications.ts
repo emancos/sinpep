@@ -1,6 +1,4 @@
-import axios from 'axios';
-
-const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+import api from './api';
 
 export interface Medication {
   id: string;
@@ -51,37 +49,40 @@ export interface GetMedicationsParams {
   sortOrder?: 'asc' | 'desc';
 }
 
+const authHeaders = (token?: string) =>
+  token ? { Authorization: `Bearer ${token}` } : undefined;
+
 export const getMedications = async (
   params: GetMedicationsParams,
-  token: string
+  token?: string
 ): Promise<MedicationsResponse> => {
-  const res = await axios.get(`${apiUrl}/medications`, {
+  const res = await api.get('/medications', {
     params,
-    headers: { Authorization: `Bearer ${token}` },
+    headers: authHeaders(token),
   });
   return res.data;
 };
 
-export const getMedicationStats = async (token: string): Promise<MedicationStats> => {
-  const res = await axios.get(`${apiUrl}/medications/stats`, {
-    headers: { Authorization: `Bearer ${token}` },
+export const getMedicationStats = async (token?: string): Promise<MedicationStats> => {
+  const res = await api.get('/medications/stats', {
+    headers: authHeaders(token),
   });
   return res.data;
 };
 
-export const getMedicationById = async (id: string, token: string): Promise<Medication> => {
-  const res = await axios.get(`${apiUrl}/medications/${id}`, {
-    headers: { Authorization: `Bearer ${token}` },
+export const getMedicationById = async (id: string, token?: string): Promise<Medication> => {
+  const res = await api.get(`/medications/${id}`, {
+    headers: authHeaders(token),
   });
   return res.data;
 };
 
 export const createMedication = async (
   data: Partial<Medication> & { laboratoryName?: string },
-  token: string
+  token?: string
 ): Promise<Medication> => {
-  const res = await axios.post(`${apiUrl}/medications`, data, {
-    headers: { Authorization: `Bearer ${token}` },
+  const res = await api.post('/medications', data, {
+    headers: authHeaders(token),
   });
   return res.data;
 };
@@ -89,23 +90,23 @@ export const createMedication = async (
 export const updateMedication = async (
   id: string,
   data: Partial<Medication>,
-  token: string
+  token?: string
 ): Promise<Medication> => {
-  const res = await axios.put(`${apiUrl}/medications/${id}`, data, {
-    headers: { Authorization: `Bearer ${token}` },
+  const res = await api.put(`/medications/${id}`, data, {
+    headers: authHeaders(token),
   });
   return res.data;
 };
 
 export const toggleMedicationActive = async (
   id: string,
-  token: string
+  token?: string
 ): Promise<{ id: string; isActive: boolean; status: string }> => {
-  const res = await axios.patch(
-    `${apiUrl}/medications/${id}/toggle-active`,
+  const res = await api.patch(
+    `/medications/${id}/toggle-active`,
     {},
     {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: authHeaders(token),
     }
   );
   return res.data;
@@ -113,10 +114,10 @@ export const toggleMedicationActive = async (
 
 export const deleteMedication = async (
   id: string,
-  token: string
+  token?: string
 ): Promise<{ success: boolean; id: string }> => {
-  const res = await axios.delete(`${apiUrl}/medications/${id}`, {
-    headers: { Authorization: `Bearer ${token}` },
+  const res = await api.delete(`/medications/${id}`, {
+    headers: authHeaders(token),
   });
   return res.data;
 };
@@ -134,15 +135,15 @@ export interface ImportCsvResponse {
 
 export const importMedicationsCmed = async (
   file: File,
-  token: string,
+  token?: string,
   onUploadProgress?: (progressEvent: any) => void
 ): Promise<ImportCsvResponse> => {
   const formData = new FormData();
   formData.append('file', file);
 
-  const res = await axios.post(`${apiUrl}/medications/import-cmed`, formData, {
+  const res = await api.post('/medications/import-cmed', formData, {
     headers: {
-      Authorization: `Bearer ${token}`,
+      ...(authHeaders(token) || {}),
       'Content-Type': 'multipart/form-data',
     },
     timeout: 300000, // 5 minutes timeout for full CMED JSON
@@ -151,12 +152,12 @@ export const importMedicationsCmed = async (
   return res.data;
 };
 
-export const syncLocalMedicationsCmed = async (token: string): Promise<ImportCsvResponse> => {
-  const res = await axios.post(
-    `${apiUrl}/medications/sync-local-cmed`,
+export const syncLocalMedicationsCmed = async (token?: string): Promise<ImportCsvResponse> => {
+  const res = await api.post(
+    '/medications/sync-local-cmed',
     {},
     {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: authHeaders(token),
       timeout: 300000,
     }
   );
@@ -165,15 +166,15 @@ export const syncLocalMedicationsCmed = async (token: string): Promise<ImportCsv
 
 export const importMedicationsCsv = async (
   file: File,
-  token: string,
+  token?: string,
   onUploadProgress?: (progressEvent: any) => void
 ): Promise<ImportCsvResponse> => {
   const formData = new FormData();
   formData.append('file', file);
 
-  const res = await axios.post(`${apiUrl}/medications/import-csv`, formData, {
+  const res = await api.post('/medications/import-csv', formData, {
     headers: {
-      Authorization: `Bearer ${token}`,
+      ...(authHeaders(token) || {}),
       'Content-Type': 'multipart/form-data',
     },
     timeout: 300000, // 5 minutes timeout for huge CSV files
@@ -182,15 +183,14 @@ export const importMedicationsCsv = async (
   return res.data;
 };
 
-export const syncLocalMedicationsCsv = async (token: string): Promise<ImportCsvResponse> => {
-  const res = await axios.post(
-    `${apiUrl}/medications/sync-local-csv`,
+export const syncLocalMedicationsCsv = async (token?: string): Promise<ImportCsvResponse> => {
+  const res = await api.post(
+    '/medications/sync-local-csv',
     {},
     {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: authHeaders(token),
       timeout: 300000,
     }
   );
   return res.data;
 };
-

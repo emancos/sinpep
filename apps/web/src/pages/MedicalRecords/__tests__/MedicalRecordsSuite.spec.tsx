@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
-import axios from 'axios';
+import api from '../../../services/api';
 import { MedicalRecords } from '../index';
 import { MedicalHistory } from '../History';
 import { AttachmentViewer } from '../AttachmentViewer';
@@ -39,7 +39,8 @@ vi.mock('sonner', () => ({
   },
 }));
 
-vi.mock('axios', () => ({
+vi.mock('../../../services/api', () => ({
+  apiUrl: 'http://localhost:3000',
   default: {
     get: vi.fn(),
     patch: vi.fn(),
@@ -185,7 +186,7 @@ describe('MedicalHistory (History.tsx)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     setTestAuth({ permissions: ['admin:access', 'medical-records:write'] });
-    (axios.get as any).mockResolvedValue({
+    (api.get as any).mockResolvedValue({
       data: {
         id: 'pat-1',
         name: 'Maria Clara',
@@ -194,8 +195,8 @@ describe('MedicalHistory (History.tsx)', () => {
         attentionLevel: 'ALTO',
       },
     });
-    (axios.patch as any).mockResolvedValue({});
-    (axios.delete as any).mockResolvedValue({});
+    (api.patch as any).mockResolvedValue({});
+    (api.delete as any).mockResolvedValue({});
     mockUseMedicalRecords.mockReturnValue({ data: { data: sampleRecords }, isLoading: false });
     mockUseSecureBlobUrl.mockReturnValue({ blobUrl: 'blob:http://localhost/img', isLoading: false, error: null });
   });
@@ -241,13 +242,13 @@ describe('MedicalHistory (History.tsx)', () => {
     // Admin toggle status and delete
     await user.click(screen.getByRole('button', { name: 'Desabilitar Atendimento' }));
     await waitFor(() => {
-      expect(axios.patch).toHaveBeenCalled();
+      expect(api.patch).toHaveBeenCalled();
       expect(mockToast.success).toHaveBeenCalledWith('Status do atendimento atualizado!');
     });
 
     await user.click(screen.getByRole('button', { name: 'Deletar Atendimento' }));
     await waitFor(() => {
-      expect(axios.delete).toHaveBeenCalled();
+      expect(api.delete).toHaveBeenCalled();
       expect(mockToast.success).toHaveBeenCalledWith('Atendimento excluído com sucesso!');
     });
 
@@ -324,7 +325,7 @@ describe('Cid10Select', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     setTestAuth();
-    (axios.get as any).mockResolvedValue({
+    (api.get as any).mockResolvedValue({
       data: [{ id: '1', code: 'M51.1', description: 'Transtornos de discos lombares' }],
     });
   });
@@ -367,7 +368,7 @@ describe('MedicationSelect', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     setTestAuth();
-    (axios.get as any).mockResolvedValue({
+    (api.get as any).mockResolvedValue({
       data: [
         {
           id: 'med-1',

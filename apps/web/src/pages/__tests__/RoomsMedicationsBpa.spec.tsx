@@ -9,19 +9,15 @@ import * as roomsService from '../../services/rooms';
 import * as medicationsService from '../../services/medications';
 import { useCurrentDoctor } from '../../hooks/useDoctors';
 import { useBpaRecords, useBpaBatches, useBpaActions } from '../../hooks/useBpa';
-import axios from 'axios';
+import api from '../../services/api';
 
-vi.mock('axios', () => {
-  const mockInterceptors = { request: { use: vi.fn() }, response: { use: vi.fn() } };
-  return {
-    default: {
-      get: vi.fn(),
-      post: vi.fn(),
-      interceptors: mockInterceptors,
-      create: vi.fn(() => ({ interceptors: mockInterceptors })),
-    },
-  };
-});
+vi.mock('../../services/api', () => ({
+  apiUrl: 'http://localhost:3000',
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+  },
+}));
 
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
@@ -135,7 +131,7 @@ describe('BpaPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     setTestAuth({ permissions: ['admin:access'], activeProfile: { id: 'p1', name: 'Administrador' } });
-    vi.mocked(axios.get).mockResolvedValue({
+    vi.mocked(api.get).mockResolvedValue({
       data: [{ id: 'hc1', name: 'Policlínica Central', cnes: '1234567' }],
     });
     vi.mocked(useBpaRecords).mockReturnValue({

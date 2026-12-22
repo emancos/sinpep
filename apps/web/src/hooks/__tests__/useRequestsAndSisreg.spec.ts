@@ -1,7 +1,7 @@
 import { renderHook, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createHookWrapper, setTestAuth } from '../../test/test-utils';
-import axios from 'axios';
+import api from '../../services/api';
 import { toast } from 'sonner';
 import {
   useRequests,
@@ -26,7 +26,7 @@ import {
 import { useSisregSync } from '../useSisregSync';
 import { useSocket } from '../../contexts/SocketContext';
 
-vi.mock('axios', () => ({
+vi.mock('../../services/api', () => ({
   default: {
     get: vi.fn(),
     post: vi.fn(),
@@ -55,18 +55,18 @@ describe('useRequests hooks', () => {
   });
 
   it('queries requests, single request, sisreg ficha, email recipients and runs mutations', async () => {
-    vi.mocked(axios.get)
+    vi.mocked(api.get)
       .mockResolvedValueOnce({ data: { data: [], total: 0 } })
       .mockResolvedValueOnce({ data: { id: 'req1' } })
       .mockResolvedValueOnce({ data: { ficha: 'ok' } })
       .mockResolvedValueOnce({ data: [{ id: 'e1', email: 'a@b.com' }] });
-    vi.mocked(axios.post)
+    vi.mocked(api.post)
       .mockResolvedValueOnce({ data: { id: 'req2' } })
       .mockResolvedValueOnce({ data: { successCount: 1, notFoundCount: 0, errorCount: 0, errors: [] } })
       .mockResolvedValueOnce({ data: { success: true, message: 'Sent' } });
-    vi.mocked(axios.put).mockResolvedValueOnce({ data: { id: 'req1' } });
-    vi.mocked(axios.patch).mockResolvedValueOnce({ data: { id: 'req1', status: 'AGENDADO' } });
-    vi.mocked(axios.delete).mockResolvedValueOnce({ data: {} });
+    vi.mocked(api.put).mockResolvedValueOnce({ data: { id: 'req1' } });
+    vi.mocked(api.patch).mockResolvedValueOnce({ data: { id: 'req1', status: 'AGENDADO' } });
+    vi.mocked(api.delete).mockResolvedValueOnce({ data: {} });
 
     const w = createHookWrapper();
     const list = renderHook(() => useRequests({ page: 1, limit: 10 }), { wrapper: w });
@@ -95,7 +95,7 @@ describe('useRequests hooks', () => {
       await send.result.current.mutateAsync({ id: 'req1', recipientEmail: 'a@b.com' });
     });
 
-    expect(axios.delete).toHaveBeenCalled();
+    expect(api.delete).toHaveBeenCalled();
   });
 });
 
@@ -152,8 +152,8 @@ describe('useSisregBridge, useSisregOfficial & useSisregSync', () => {
   });
 
   it('queries and mutates useSisregOfficial', async () => {
-    vi.mocked(axios.post).mockResolvedValue({ data: { id: 'ext1' } });
-    vi.mocked(axios.get).mockImplementation(async (url: string) => {
+    vi.mocked(api.post).mockResolvedValue({ data: { id: 'ext1' } });
+    vi.mocked(api.get).mockImplementation(async (url: string) => {
       if (url.includes('/extractions/ext1')) return { data: { id: 'ext1', items: [] } };
       if (url.includes('/extractions')) return { data: [{ id: 'ext1' }] };
       if (url.includes('/notifications')) return { data: [{ id: 'n1' }] };
@@ -178,7 +178,7 @@ describe('useSisregBridge, useSisregOfficial & useSisregSync', () => {
   });
 
   it('executes all useSisregSync mutations (success, zero updates, error)', async () => {
-    vi.mocked(axios.post)
+    vi.mocked(api.post)
       .mockResolvedValueOnce({ data: [{ syncStatus: 'Sucesso' }] })
       .mockResolvedValueOnce({ data: [{ syncStatus: 'Ignorado' }] })
       .mockRejectedValueOnce(new Error('e1'))

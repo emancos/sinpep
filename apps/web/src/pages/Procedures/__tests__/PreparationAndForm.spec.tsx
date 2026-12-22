@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import axios from 'axios';
+import api from '../../../services/api';
 import { PreparationEditor } from '../PreparationEditor';
 import { ProcedureIntegraSusForm } from '../ProcedureIntegraSusForm';
 import { renderWithProviders, setTestAuth } from '../../../test/test-utils';
@@ -25,7 +25,7 @@ vi.mock('react-router-dom', async () => {
   };
 });
 
-vi.mock('axios', () => ({
+vi.mock('../../../services/api', () => ({
   default: {
     get: vi.fn(),
   },
@@ -177,7 +177,7 @@ describe('ProcedureIntegraSusForm', () => {
     const onBack = vi.fn();
     mockCreateProc.mockImplementation((_payload, opts) => opts.onSuccess());
     mockCreateGroupAsync.mockResolvedValue({ id: 'grp-new', name: 'NOVO GRUPO' });
-    (axios.get as any).mockResolvedValueOnce({
+    (api.get as any).mockResolvedValueOnce({
       data: [
         {
           co_procedimento: '0205020046',

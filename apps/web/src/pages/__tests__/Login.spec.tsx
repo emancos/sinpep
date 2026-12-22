@@ -3,13 +3,18 @@ import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import axios from 'axios';
+import api from '../../services/api';
 import { Login } from '../Login';
 
 const mockNavigate = vi.fn();
 const mockLoginAction = vi.fn();
 
-vi.mock('axios');
+vi.mock('../../services/api', () => ({
+  default: {
+    post: vi.fn(),
+    get: vi.fn(),
+  },
+}));
 vi.mock('sonner', () => ({
   toast: {
     success: vi.fn(),
@@ -62,7 +67,7 @@ describe('Login Page', () => {
   });
 
   it('deve exibir erro quando a API retorna 401 com mensagem de credenciais inválidas', async () => {
-    vi.mocked(axios.post).mockRejectedValueOnce({
+    vi.mocked(api.post).mockRejectedValueOnce({
       response: { data: { message: 'Credenciais inválidas' } },
     });
 
@@ -78,7 +83,7 @@ describe('Login Page', () => {
   });
 
   it('deve realizar login direto e navegar quando não há múltiplos perfis disponíveis', async () => {
-    vi.mocked(axios.post).mockResolvedValueOnce({
+    vi.mocked(api.post).mockResolvedValueOnce({
       data: {
         accessToken: 'fake.jwt.token',
         user: {
@@ -113,7 +118,7 @@ describe('Login Page', () => {
   });
 
   it('deve transicionar para a etapa de seleção de perfil quando availableProfiles é retornado', async () => {
-    vi.mocked(axios.post).mockResolvedValueOnce({
+    vi.mocked(api.post).mockResolvedValueOnce({
       data: {
         accessToken: 'fake.jwt.token',
         user: {

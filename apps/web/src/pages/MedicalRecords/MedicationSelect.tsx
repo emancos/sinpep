@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
-import axios from 'axios';
-import { useAuthStore } from '../../store/useAuthStore';
+import api from '../../services/api';
 import { Search, X, Loader2, Pill, Building2, Trash2, CheckCircle2 } from 'lucide-react';
 import { decodeHtmlEntities } from '../../utils/text';
 
@@ -33,8 +32,6 @@ export const MedicationSelect: React.FC<MedicationSelectProps> = ({
   const [onlyActive, setOnlyActive] = useState(true);
 
   const containerRef = useRef<HTMLDivElement>(null);
-  const { token } = useAuthStore();
-  const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
   // Sync internal state if external value changes
   useEffect(() => {
@@ -73,9 +70,8 @@ export const MedicationSelect: React.FC<MedicationSelectProps> = ({
     queryKey: ['medications-autocomplete', debouncedSearch],
     queryFn: async () => {
       if (!debouncedSearch || debouncedSearch.trim().length < 2) return [];
-      const res = await axios.get(
-        `${apiUrl}/medications/search?q=${encodeURIComponent(debouncedSearch.trim())}&activeOnly=true&limit=15`,
-        { headers: { Authorization: `Bearer ${token}` } }
+      const res = await api.get(
+        `/medications/search?q=${encodeURIComponent(debouncedSearch.trim())}&activeOnly=true&limit=15`,
       );
       return res.data;
     },
@@ -88,9 +84,8 @@ export const MedicationSelect: React.FC<MedicationSelectProps> = ({
     queryKey: ['medications-modal-search', debouncedModalSearch, onlyActive],
     queryFn: async () => {
       if (!debouncedModalSearch || debouncedModalSearch.trim().length < 2) return [];
-      const res = await axios.get(
-        `${apiUrl}/medications/search?q=${encodeURIComponent(debouncedModalSearch.trim())}&activeOnly=${onlyActive}&limit=50`,
-        { headers: { Authorization: `Bearer ${token}` } }
+      const res = await api.get(
+        `/medications/search?q=${encodeURIComponent(debouncedModalSearch.trim())}&activeOnly=${onlyActive}&limit=50`,
       );
       return res.data;
     },

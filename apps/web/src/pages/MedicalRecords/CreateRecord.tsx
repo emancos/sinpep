@@ -5,7 +5,7 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useCreateMedicalRecord } from '../../hooks/useMedicalRecords';
 import { usePatient } from '../../hooks/usePatients';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
-import axios from 'axios';
+import api from '../../services/api';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useDoctors } from '../../hooks/useDoctors';
 import { X, Loader2, Upload, Plus, Trash2, ArrowLeft, Activity, Search, ChevronRight, Building2 } from 'lucide-react';
@@ -27,9 +27,8 @@ export const CreateRecord: React.FC = () => {
   const location = useLocation();
   const locationState = location.state as { appointment?: any; executingUnit?: { name: string; cnes: string } } | undefined;
   const createMutation = useCreateMedicalRecord();
-  const { token, user, permissions } = useAuthStore();
+  const { user, permissions } = useAuthStore();
   const isAdmin = permissions.includes('admin:access');
-  const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
   const { data: patient } = usePatient(patientId!);
 
   // Unidade Executante vinculada no agendamento (e-SUS) ou armazenamento
@@ -76,9 +75,7 @@ export const CreateRecord: React.FC = () => {
   const { data: cidResults, isLoading: isSearchingCid, isFetching: isFetchingCid } = useQuery({
     queryKey: ['cid-search', debouncedModalCidSearchTerm],
     queryFn: async () => {
-      const res = await axios.get(`${apiUrl}/cid10/search?q=${debouncedModalCidSearchTerm}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await api.get(`/cid10/search?q=${debouncedModalCidSearchTerm}`);
       return res.data;
     },
     enabled: isCidDropdownOpen,
@@ -93,9 +90,7 @@ export const CreateRecord: React.FC = () => {
   const { data: procResults, isLoading: isSearchingProc, isFetching: isFetchingProc } = useQuery({
     queryKey: ['proc-search', debouncedModalProcSearchTerm],
     queryFn: async () => {
-      const res = await axios.get(`${apiUrl}/procedures?search=${debouncedModalProcSearchTerm}&limit=20`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await api.get(`/procedures?search=${debouncedModalProcSearchTerm}&limit=20`);
       return res.data.data;
     },
     enabled: isProcDropdownOpen,
@@ -133,9 +128,7 @@ export const CreateRecord: React.FC = () => {
     if (cidSearchTerm.length >= 3) {
       const timeoutId = setTimeout(async () => {
         try {
-          const res = await axios.get(`${apiUrl}/cid10/search?q=${cidSearchTerm}`, {
-            headers: { Authorization: `Bearer ${token}` }
-          });
+          const res = await api.get(`/cid10/search?q=${cidSearchTerm}`);
           const exactMatch = res.data.find((item: any) => 
             item.code.replace('.', '').toLowerCase() === cidSearchTerm.replace('.', '').toLowerCase()
           );
@@ -149,16 +142,14 @@ export const CreateRecord: React.FC = () => {
       }, 500);
       return () => clearTimeout(timeoutId);
     }
-  }, [cidSearchTerm, selectedCids, apiUrl, token]);
+  }, [cidSearchTerm, selectedCids]);
 
   // Auto-complete procedures
   React.useEffect(() => {
     if (procSearchTerm.length >= 3) {
       const timeoutId = setTimeout(async () => {
         try {
-          const res = await axios.get(`${apiUrl}/procedures?search=${procSearchTerm}&limit=20`, {
-            headers: { Authorization: `Bearer ${token}` }
-          });
+          const res = await api.get(`/procedures?search=${procSearchTerm}&limit=20`);
           const exactMatch = res.data.data.find((item: any) => 
             item.code.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() === procSearchTerm.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()
           );
@@ -173,7 +164,7 @@ export const CreateRecord: React.FC = () => {
       }, 500);
       return () => clearTimeout(timeoutId);
     }
-  }, [procSearchTerm, requestedExams, apiUrl, token]);
+  }, [procSearchTerm, requestedExams]);
 
   const [medicationsJustification, setMedicationsJustification] = useState('');
   const [examsJustification, setExamsJustification] = useState('');

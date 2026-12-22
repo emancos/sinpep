@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import axios from 'axios';
+import api from '../../services/api';
 import { toast } from 'sonner';
 import ForgotPassword from '../ForgotPassword';
 import { DocsPage } from '../Docs/DocsPage';
@@ -11,17 +11,13 @@ import { docsService } from '../../services/docs';
 import { useUpdateProfile } from '../../hooks/useUsers';
 import { setTestAuth } from '../../test/test-utils';
 
-vi.mock('axios', () => {
-  const mockInterceptors = { request: { use: vi.fn() }, response: { use: vi.fn() } };
-  return {
-    default: {
-      post: vi.fn(),
-      get: vi.fn(),
-      interceptors: mockInterceptors,
-      create: vi.fn(() => ({ interceptors: mockInterceptors })),
-    },
-  };
-});
+vi.mock('../../services/api', () => ({
+  apiUrl: 'http://localhost:3000',
+  default: {
+    post: vi.fn(),
+    get: vi.fn(),
+  },
+}));
 
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
@@ -44,7 +40,7 @@ describe('ForgotPassword Page', () => {
   });
 
   it('submits email, displays success state, and handles API error', async () => {
-    vi.mocked(axios.post)
+    vi.mocked(api.post)
       .mockResolvedValueOnce({ data: { message: 'Link enviado!' } })
       .mockRejectedValueOnce(new Error('fail'));
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

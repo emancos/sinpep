@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import axios from 'axios';
+import api, { apiUrl } from '../../services/api';
 import { toast } from 'sonner';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useMedicalRecords } from '../../hooks/useMedicalRecords';
@@ -17,8 +17,6 @@ import { MedicalReportModal } from '../../components/MedicalReportModal';
 import { ApacReportModal } from '../../components/ApacReportModal';
 import { MedicalDocumentDropdown } from '../../components/MedicalDocumentDropdown';
 import { formatDateTimeBR } from '../../utils/brazilianFormatters';
-
-const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
 export const MedicalHistory: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -44,9 +42,7 @@ export const MedicalHistory: React.FC = () => {
 
   const toggleStatusMutation = useMutation({
     mutationFn: async (recordId: string) => {
-      await axios.patch(`${apiUrl}/patients/${id}/medical-records/${recordId}/status`, {}, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      await api.patch(`/patients/${id}/medical-records/${recordId}/status`, {});
     },
     onSuccess: () => {
       toast.success('Status do atendimento atualizado!');
@@ -57,9 +53,7 @@ export const MedicalHistory: React.FC = () => {
 
   const deleteMutation = useMutation({
     mutationFn: async (recordId: string) => {
-      await axios.delete(`${apiUrl}/patients/${id}/medical-records/${recordId}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      await api.delete(`/patients/${id}/medical-records/${recordId}`);
     },
     onSuccess: () => {
       toast.success('Atendimento excluído com sucesso!');
@@ -71,9 +65,7 @@ export const MedicalHistory: React.FC = () => {
   const { data: patient, isLoading: isPatientLoading } = useQuery({
     queryKey: ['patient', id],
     queryFn: async () => {
-      const res = await axios.get(`${apiUrl}/patients/${id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await api.get(`/patients/${id}`);
       return res.data;
     },
     enabled: !!id && !!token

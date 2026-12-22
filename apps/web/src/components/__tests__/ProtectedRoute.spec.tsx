@@ -3,7 +3,6 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import axios from 'axios';
 import { toast } from 'sonner';
 import { ProtectedRoute } from '../ProtectedRoute';
 import { SwitchProfileModal } from '../SwitchProfileModal';
@@ -120,7 +119,7 @@ describe('ProtectedRoute & SwitchProfileModal (transição e isolamento de perfi
       [adminProfile, solicitanteProfile, reguladorProfile],
     );
 
-    vi.spyOn(axios, 'get').mockResolvedValue({
+    vi.spyOn(api, 'get').mockResolvedValue({
       data: {
         id: 'd7734add-74bf-42c6-86f9-bf55654bcb5c',
         name: 'Admin Teste',
@@ -186,7 +185,7 @@ describe('ProtectedRoute & SwitchProfileModal (transição e isolamento de perfi
       [adminProfile, reguladorProfile],
     );
 
-    vi.spyOn(axios, 'get').mockResolvedValue({
+    vi.spyOn(api, 'get').mockResolvedValue({
       data: {
         id: 'd7734add-74bf-42c6-86f9-bf55654bcb5c',
         name: 'Admin Teste',
@@ -224,7 +223,7 @@ describe('ProtectedRoute & SwitchProfileModal (transição e isolamento de perfi
       [adminProfile, reguladorProfile],
     );
 
-    vi.spyOn(axios, 'get').mockResolvedValue({
+    vi.spyOn(api, 'get').mockResolvedValue({
       data: {
         id: 'd7734add-74bf-42c6-86f9-bf55654bcb5c',
         name: 'Admin Teste',

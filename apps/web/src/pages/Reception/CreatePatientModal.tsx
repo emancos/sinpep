@@ -4,9 +4,7 @@ import { X, Save, Building2, Phone, UserPlus, Star, ShieldAlert } from 'lucide-r
 import { toast } from 'sonner';
 import { createPatientFromEsus } from '../../services/reception';
 import { useAuthStore } from '../../store/useAuthStore';
-import axios from 'axios';
-
-const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+import api from '../../services/api';
 
 const formatBirthDate = (dateStr?: string) => {
   if (!dateStr) return '-';
@@ -39,7 +37,7 @@ export const CreatePatientModal: React.FC<CreatePatientModalProps> = ({ data, on
   const { data: healthCenters } = useQuery({
     queryKey: ['health-centers'],
     queryFn: async () => {
-      const res = await axios.get(`${apiUrl}/health-centers`, { headers: { Authorization: `Bearer ${token}` }});
+      const res = await api.get('/health-centers');
       return res.data;
     }
   });
@@ -47,7 +45,7 @@ export const CreatePatientModal: React.FC<CreatePatientModalProps> = ({ data, on
   const { data: healthAgents } = useQuery({
     queryKey: ['health-agents', healthCenterId],
     queryFn: async () => {
-      const res = await axios.get(`${apiUrl}/health-agents?limit=100&healthCenterId=${healthCenterId}`, { headers: { Authorization: `Bearer ${token}` }});
+      const res = await api.get(`/health-agents?limit=100&healthCenterId=${healthCenterId}`);
       return res.data;
     },
     enabled: !!healthCenterId

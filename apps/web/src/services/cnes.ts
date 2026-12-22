@@ -1,19 +1,4 @@
-import axios from 'axios';
-import { useAuthStore } from '../store/useAuthStore';
-
-const apiUrl = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3000';
-
-const api = axios.create({
-  baseURL: apiUrl,
-});
-
-api.interceptors.request.use((config) => {
-  const token = useAuthStore.getState().token;
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
-});
+import api from './api';
 
 export interface Estabelecimento {
   coUf: string;
@@ -48,7 +33,13 @@ export interface EstabelecimentoResponse {
   pages: number;
 }
 
-export const getEstabelecimentos = async (params: { nome?: string; municipio?: string; cnes?: string; page?: number; limit?: number }): Promise<EstabelecimentoResponse> => {
+export const getEstabelecimentos = async (params: {
+  nome?: string;
+  municipio?: string;
+  cnes?: string;
+  page?: number;
+  limit?: number;
+}): Promise<EstabelecimentoResponse> => {
   const { data } = await api.get('/health-centers/cnes/search', { params });
   return data;
 };
@@ -74,7 +65,13 @@ export interface ProfissionaisResponse {
   pages: number;
 }
 
-export const getProfissionais = async (params: { nome?: string; cnes?: string; profissao?: string; page?: number; limit?: number }): Promise<ProfissionaisResponse> => {
+export const getProfissionais = async (params: {
+  nome?: string;
+  cnes?: string;
+  profissao?: string;
+  page?: number;
+  limit?: number;
+}): Promise<ProfissionaisResponse> => {
   const { data } = await api.get('/health-centers/cnes/professionals', { params });
   return data;
 };

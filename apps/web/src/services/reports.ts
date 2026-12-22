@@ -1,12 +1,4 @@
-import axios from 'axios';
-import { useAuthStore } from '../store/useAuthStore';
-
-const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
-
-const getHeaders = () => {
-  const token = useAuthStore.getState().token;
-  return { Authorization: `Bearer ${token}` };
-};
+import api from './api';
 
 const downloadBlob = (blob: Blob, defaultFilename: string) => {
   const url = window.URL.createObjectURL(blob);
@@ -23,54 +15,39 @@ const downloadBlob = (blob: Blob, defaultFilename: string) => {
 
 export const reportsService = {
   getEpidemiological: async () => {
-    const { data } = await axios.get(`${apiUrl}/reports/epidemiological`, { headers: getHeaders() });
+    const { data } = await api.get('/reports/epidemiological');
     return data;
   },
   getOperational: async () => {
-    const { data } = await axios.get(`${apiUrl}/reports/operational`, { headers: getHeaders() });
+    const { data } = await api.get('/reports/operational');
     return data;
   },
   getProcedures: async () => {
-    const { data } = await axios.get(`${apiUrl}/reports/procedures`, { headers: getHeaders() });
+    const { data } = await api.get('/reports/procedures');
     return data;
   },
   getPharmacy: async () => {
-    const { data } = await axios.get(`${apiUrl}/reports/pharmacy`, { headers: getHeaders() });
+    const { data } = await api.get('/reports/pharmacy');
     return data;
   },
   getRegulation: async (params?: any) => {
-    const { data } = await axios.get(`${apiUrl}/reports/regulation`, {
-      headers: getHeaders(),
-      params,
-    });
+    const { data } = await api.get('/reports/regulation', { params });
     return data;
   },
   getSolicitor: async (params?: any) => {
-    const { data } = await axios.get(`${apiUrl}/reports/solicitor`, {
-      headers: getHeaders(),
-      params,
-    });
+    const { data } = await api.get('/reports/solicitor', { params });
     return data;
   },
   getUnitOperational: async (params?: any) => {
-    const { data } = await axios.get(`${apiUrl}/reports/unit-operational`, {
-      headers: getHeaders(),
-      params,
-    });
+    const { data } = await api.get('/reports/unit-operational', { params });
     return data;
   },
   getDoctorProduction: async (params?: any) => {
-    const { data } = await axios.get(`${apiUrl}/reports/doctor-production`, {
-      headers: getHeaders(),
-      params,
-    });
+    const { data } = await api.get('/reports/doctor-production', { params });
     return data;
   },
   getReceptionAttendance: async (params?: any) => {
-    const { data } = await axios.get(`${apiUrl}/reports/reception-attendance`, {
-      headers: getHeaders(),
-      params,
-    });
+    const { data } = await api.get('/reports/reception-attendance', { params });
     return data;
   },
 
@@ -78,8 +55,7 @@ export const reportsService = {
    * Exporta o relatório oficial em PDF ou CSV com download direto
    */
   exportReport: async (reportType: string, params: Record<string, any> = {}, defaultFilename: string) => {
-    const res = await axios.get(`${apiUrl}/reports/${reportType}/export`, {
-      headers: getHeaders(),
+    const res = await api.get(`/reports/${reportType}/export`, {
       params,
       responseType: 'blob',
     });
