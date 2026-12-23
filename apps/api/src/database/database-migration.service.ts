@@ -42,6 +42,7 @@ export class DatabaseMigrationService implements OnModuleInit {
 
         ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE medical_records ADD COLUMN IF NOT EXISTS return_priority TEXT;
+        ALTER TABLE attendance_queue ADD COLUMN IF NOT EXISTS authorization_key TEXT;
 
         ALTER TABLE medications ADD COLUMN IF NOT EXISTS ggrem_code TEXT;
         ALTER TABLE medications ADD COLUMN IF NOT EXISTS ean TEXT;

@@ -106,11 +106,12 @@ export const enqueuePatient = async (
   esusSolicitacaoId: string,
   esusData: any,
   token?: string,
-  priority: 'PRIORITARIO' | 'CONVENCIONAL' = 'CONVENCIONAL'
+  priority: 'PRIORITARIO' | 'CONVENCIONAL' = 'CONVENCIONAL',
+  authorizationKey?: string,
 ) => {
   const response = await api.post(
     '/reception/enqueue',
-    { patientId, specialtyName, date, esusSolicitacaoId, esusData, priority },
+    { patientId, specialtyName, date, esusSolicitacaoId, esusData, priority, authorizationKey },
     { headers: authHeaders(token) },
   );
   return response.data;

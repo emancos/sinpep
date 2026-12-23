@@ -784,6 +784,7 @@ export const attendanceQueue = pgTable("attendance_queue", {
   specialtyName: text("specialty_name").notNull(),
   date: text().notNull(),
   esusSolicitacaoId: text("esus_solicitacao_id"),
+  authorizationKey: text("authorization_key"),
   queueOrder: integer("queue_order").notNull(),
   priority: text().default('CONVENCIONAL').notNull(),
   status: text().default('AGUARDANDO').notNull(),

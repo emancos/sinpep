@@ -848,4 +848,83 @@ describe('ReceptionService - Interoperabilidade e-SUS Regulação e SINPeP', () 
       status: 'ATENDIDO',
     });
   });
+
+  it('deve validar chave de autorização e-SUS (6 caracteres alfanuméricos maiúsculos) e chave SINPeP em enqueuePatient', async () => {
+    // 1. e-SUS com chave inválida (< 6 caracteres ou caracteres especiais)
+    await expect(
+      service.enqueuePatient(
+        'pat-1',
+        'CARDIO',
+        '2026-12-01',
+        'ESUS-1',
+        { source: 'ESUS' },
+        'CONVENCIONAL',
+        'actor-1',
+        'ABC12',
+      ),
+    ).rejects.toThrow(/6 caracteres alfanuméricos maiúsculos/i);
+
+    // 2. SINPeP com chave divergente do atendimento
+    await expect(
+      service.enqueuePatient(
+        'pat-2',
+        'DERMATO',
+        '2026-12-01',
+        'SOL-2',
+        { source: 'SINPEP', confirmationToken: 'SB-8K2A-94YT', regulationRequestId: 'req-2' },
+        'PRIORITARIO',
+        'actor-1',
+        'SB-0000-0000',
+      ),
+    ).rejects.toThrow(/não corresponde a este atendimento/i);
+
+    // 3. SINPeP com chave válida -> marca tokenValidatedAt em regulation_requests e insere na fila
+    mockDb.select
+      .mockReturnValueOnce({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockResolvedValue([{ id: 'req-2', confirmationToken: 'SB-8K2A-94YT' }]),
+        }),
+      })
+      .mockReturnValueOnce({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockResolvedValue([]),
+        }),
+      })
+      .mockReturnValueOnce({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockResolvedValue([]),
+        }),
+      });
+
+    mockDb.update.mockReturnValueOnce({
+      set: jest.fn().mockReturnValue({
+        where: jest.fn().mockResolvedValue(undefined),
+      }),
+    });
+
+    const insertValuesSpy = jest.fn().mockReturnValue({
+      returning: jest.fn().mockResolvedValue([{ id: 'q-sinpep', authorizationKey: 'SB-8K2A-94YT' }]),
+    });
+    mockDb.insert.mockReturnValueOnce({ values: insertValuesSpy });
+
+    const created = await service.enqueuePatient(
+      'pat-2',
+      'DERMATO',
+      '2026-12-01',
+      'SOL-2',
+      { source: 'SINPEP', confirmationToken: 'SB-8K2A-94YT', regulationRequestId: 'req-2' },
+      'PRIORITARIO',
+      'actor-1',
+      'sb-8k2a-94yt',
+    );
+
+    expect(created).toEqual({ id: 'q-sinpep', authorizationKey: 'SB-8K2A-94YT' });
+    expect(insertValuesSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ authorizationKey: 'SB-8K2A-94YT' }),
+    );
+    expect(mockEventsGateway.server.emit).toHaveBeenCalledWith(
+      'regulation_updated',
+      expect.objectContaining({ type: 'TOKEN_VALIDATED', requestId: 'req-2' }),
+    );
+  });
 });

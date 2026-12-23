@@ -31,7 +31,6 @@ import {
   AlertCircle, 
   Layers,
   Building2,
-  Key,
   Search,
   Tv,
   UserX,
@@ -41,7 +40,6 @@ import { CreatePatientModal } from './CreatePatientModal';
 import { EnqueuePriorityModal } from './EnqueuePriorityModal';
 import { PriorityRuleSelector } from './PriorityRuleSelector';
 import { SelectRoomModal } from './SelectRoomModal';
-import { ValidateConfirmationTokenModal } from './ValidateConfirmationTokenModal';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSocket } from '../../contexts/SocketContext';
 import { getActiveExecutingCnes, setStoredExecutingUnit } from '../../utils/executingUnit';
@@ -102,7 +100,6 @@ export const Reception: React.FC = () => {
   // Controle do modal de vinculação/troca de ambulatório
   const [isRoomModalOpen, setIsRoomModalOpen] = useState(false);
   const [isMandatoryRoomModal, setIsMandatoryRoomModal] = useState(false);
-  const [isValidateTokenModalOpen, setIsValidateTokenModalOpen] = useState(false);
 
   useEffect(() => {
     const currentUrlDate = searchParams.get('date');
@@ -466,16 +463,28 @@ export const Reception: React.FC = () => {
       esusId: string;
       esusData: any;
       priority: 'PRIORITARIO' | 'CONVENCIONAL';
+      authorizationKey: string;
     }) => {
-      await enqueuePatient(vars.patientId, vars.spec, date, vars.esusId, vars.esusData, token!, vars.priority);
+      await enqueuePatient(
+        vars.patientId,
+        vars.spec,
+        date,
+        vars.esusId,
+        vars.esusData,
+        token!,
+        vars.priority,
+        vars.authorizationKey,
+      );
     },
     onSuccess: () => {
-      toast.success('Paciente adicionado à fila!');
+      toast.success('Atendimento confirmado e paciente adicionado à fila!');
       setEnqueueModalData(null);
       queryClient.invalidateQueries({ queryKey: ['reception-schedule'] });
       queryClient.invalidateQueries({ queryKey: ['schedules'] });
     },
-    onError: () => toast.error('Erro ao adicionar paciente à fila.')
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.message || 'Erro ao adicionar paciente à fila.');
+    },
   });
 
   const renderPatient = (p: any, idx: number, specialty: string) => {
@@ -701,24 +710,15 @@ export const Reception: React.FC = () => {
           {/* Seletor de regra de prioridade disponível apenas para a recepção/administração */}
           {!isDoctor && <PriorityRuleSelector />}
           {!isDoctor && (
-            <>
-              <button
-                type="button"
-                onClick={() => navigate('/reception/tv')}
-                className="px-3 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-xs sm:text-sm font-semibold rounded-lg transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
-                title="Abrir Painel TV de Chamada da Sala de Espera"
-              >
-                <Tv className="w-4 h-4 text-blue-300" />
-                <span>Painel TV</span>
-              </button>
-              <button
-                onClick={() => setIsValidateTokenModalOpen(true)}
-                className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs sm:text-sm font-semibold rounded-lg transition-all flex items-center gap-1.5 shadow-sm shadow-emerald-500/20 cursor-pointer"
-              >
-                <Key className="w-4 h-4" />
-                <span>Validar Chave SINPeP</span>
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => navigate('/reception/tv')}
+              className="px-3 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-xs sm:text-sm font-semibold rounded-lg transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+              title="Abrir Painel TV de Chamada da Sala de Espera"
+            >
+              <Tv className="w-4 h-4 text-blue-300" />
+              <span>Painel TV</span>
+            </button>
           )}
           <div className="flex items-center gap-2 bg-white dark:bg-slate-800 p-2 rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm">
             <Calendar className="w-5 h-5 text-slate-500 ml-1" />
@@ -1124,13 +1124,14 @@ export const Reception: React.FC = () => {
           specialty={enqueueModalData.specialty}
           onClose={() => setEnqueueModalData(null)}
           isPending={enqueueMutation.isPending}
-          onConfirm={(priority) => {
+          onConfirm={(priority, authorizationKey) => {
             enqueueMutation.mutate({
               patientId: enqueueModalData.patient.patientId,
               spec: enqueueModalData.specialty,
               esusId: enqueueModalData.patient.coSolicitacao,
               esusData: enqueueModalData.patient,
               priority,
+              authorizationKey,
             });
           }}
         />
@@ -1150,15 +1151,6 @@ export const Reception: React.FC = () => {
           }}
         />
       )}
-
-      <ValidateConfirmationTokenModal
-        isOpen={isValidateTokenModalOpen}
-        onClose={() => setIsValidateTokenModalOpen(false)}
-        executingHealthCenterId={executingUnit?.cnes || undefined}
-        onPatientValidated={() => {
-          queryClient.invalidateQueries({ queryKey: ['reception-schedule'] });
-        }}
-      />
     </div>
   );
 };

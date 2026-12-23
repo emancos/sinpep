@@ -59,6 +59,13 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
       },
       {
         type: 'feat',
+        title: 'Confirmação Individual por Chave na Fila de Espera da Recepção',
+        description:
+          'A validação da chave de atendimento (SINPeP ou chave de 6 caracteres do e-SUS Regulação) passou a ser feita diretamente no modal "Adicionar à Fila de Espera" de cada paciente, tornando a confirmação individual obrigatória na recepção.',
+        module: 'Recepção',
+      },
+      {
+        type: 'feat',
         title: 'Registro Unificado de Auditoria (LGPD)',
         description:
           'Cadastros, alterações, exclusões e consultas a informações sensíveis de pacientes e prontuários agora contam com registro unificado de auditoria para maior segurança e conformidade com a LGPD.',

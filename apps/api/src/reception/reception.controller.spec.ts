@@ -62,7 +62,7 @@ describe('ReceptionController', () => {
     const esusData = { coSolicitacao: 'S1' };
 
     await expect(
-      controller.enqueuePatient(req, 'p1', 'CARDIO', '2026-12-01', 'S1', esusData, 'PRIORITARIO'),
+      controller.enqueuePatient(req, 'p1', 'CARDIO', '2026-12-01', 'S1', esusData, 'PRIORITARIO', 'JKKKPN'),
     ).resolves.toEqual({ id: 'q1' });
     expect(mockService.enqueuePatient).toHaveBeenCalledWith(
       'p1',
@@ -72,6 +72,7 @@ describe('ReceptionController', () => {
       esusData,
       'PRIORITARIO',
       'user-1',
+      'JKKKPN',
     );
 
     const payload = { esusData };

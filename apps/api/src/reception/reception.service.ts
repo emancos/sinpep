@@ -1,4 +1,4 @@
-import { Injectable, Inject, Optional, HttpException, HttpStatus } from '@nestjs/common';
+import { Injectable, Inject, Optional, HttpException, HttpStatus, BadRequestException } from '@nestjs/common';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { eq, inArray, and, ilike, or, asc } from 'drizzle-orm';
 import * as schema from '../database/schema';
@@ -612,7 +612,70 @@ export class ReceptionService {
     esusData?: any,
     priority: string = 'CONVENCIONAL',
     actorUserId?: string,
+    authorizationKey?: string,
   ) {
+    const isSinpep = esusData?.source === 'SINPEP';
+    let normalizedAuthKey: string | null = null;
+
+    if (authorizationKey !== undefined) {
+      const cleanKey = String(authorizationKey || '').trim().toUpperCase();
+
+      if (isSinpep) {
+        if (!cleanKey) {
+          throw new BadRequestException(
+            'A chave de confirmação SINPeP é obrigatória para adicionar o paciente à fila.',
+          );
+        }
+
+        const expectedToken = String(esusData?.confirmationToken || '').trim().toUpperCase();
+        if (expectedToken && cleanKey !== expectedToken) {
+          throw new BadRequestException(
+            'Chave de confirmação SINPeP não corresponde a este atendimento.',
+          );
+        }
+
+        if (esusData?.regulationRequestId) {
+          const [regReq] = await this.db
+            .select()
+            .from(schema.regulationRequests)
+            .where(eq(schema.regulationRequests.id, esusData.regulationRequestId));
+
+          if (regReq) {
+            const dbToken = String(regReq.confirmationToken || '').trim().toUpperCase();
+            if (dbToken && dbToken !== cleanKey) {
+              throw new BadRequestException(
+                'Chave de confirmação SINPeP não corresponde a este atendimento.',
+              );
+            }
+
+            const validatedAt = new Date().toISOString();
+            await this.db
+              .update(schema.regulationRequests)
+              .set({
+                tokenValidatedAt: validatedAt,
+                tokenValidatedByUserId: actorUserId || null,
+                updatedAt: validatedAt,
+              })
+              .where(eq(schema.regulationRequests.id, regReq.id));
+
+            this.eventsGateway.server?.emit('regulation_updated', {
+              type: 'TOKEN_VALIDATED',
+              requestId: regReq.id,
+            });
+          }
+        }
+
+        normalizedAuthKey = cleanKey;
+      } else {
+        if (!/^[A-Z0-9]{6}$/.test(cleanKey)) {
+          throw new BadRequestException(
+            'A chave de autorização do e-SUS Regulação deve conter exatamente 6 caracteres alfanuméricos maiúsculos (Ex: JKKKPN).',
+          );
+        }
+        normalizedAuthKey = cleanKey;
+      }
+    }
+
     if (esusData && esusData.source !== 'SINPEP') {
       await this.autoRegisterDoctor(esusData);
       try {
@@ -633,9 +696,17 @@ export class ReceptionService {
     const existing = await this.db.select().from(schema.attendanceQueue).where(and(eq(schema.attendanceQueue.patientId, patientId), eq(schema.attendanceQueue.date, date), eq(schema.attendanceQueue.specialtyName, specialtyName)));
     
     if (existing.length > 0) {
-      if (existing[0].priority !== priorityVal) {
+      const needsUpdate =
+        existing[0].priority !== priorityVal ||
+        (normalizedAuthKey && existing[0].authorizationKey !== normalizedAuthKey);
+
+      if (needsUpdate) {
         const [updated] = await this.db.update(schema.attendanceQueue)
-          .set({ priority: priorityVal, updatedAt: new Date().toISOString() })
+          .set({
+            priority: priorityVal,
+            ...(normalizedAuthKey ? { authorizationKey: normalizedAuthKey } : {}),
+            updatedAt: new Date().toISOString(),
+          })
           .where(eq(schema.attendanceQueue.id, existing[0].id))
           .returning();
 
@@ -662,6 +733,7 @@ export class ReceptionService {
       specialtyName,
       date,
       esusSolicitacaoId,
+      authorizationKey: normalizedAuthKey,
       queueOrder,
       priority: priorityVal,
       updatedAt: new Date().toISOString()

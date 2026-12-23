@@ -172,6 +172,7 @@ describe('Reception (Interoperabilidade e-SUS Regulação & SINPeP)', () => {
     renderPage();
 
     expect(await screen.findByText('CONSULTA EM CARDIOLOGIA')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Validar Chave SINPeP/i })).not.toBeInTheDocument();
     expect(screen.getByText('CONSULTA EM DERMATOLOGIA')).toBeInTheDocument();
     expect(screen.getByText(/DR\. DERMATOLOGISTA MODELO/i)).toBeInTheDocument();
     expect(screen.getByText(/7 vagas livres/i)).toBeInTheDocument();

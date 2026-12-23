@@ -46,7 +46,8 @@ export class ReceptionController {
     @Body('date') date: string,
     @Body('esusSolicitacaoId') esusSolicitacaoId: string,
     @Body('esusData') esusData: any,
-    @Body('priority') priority?: string
+    @Body('priority') priority?: string,
+    @Body('authorizationKey') authorizationKey?: string,
   ) {
     return this.receptionService.enqueuePatient(
       patientId,
@@ -56,6 +57,7 @@ export class ReceptionController {
       esusData,
       priority,
       req?.user?.id,
+      authorizationKey,
     );
   }
 

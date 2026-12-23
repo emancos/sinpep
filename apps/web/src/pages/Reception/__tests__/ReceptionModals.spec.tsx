@@ -136,11 +136,16 @@ describe('EnqueuePriorityModal', () => {
     expect(submitBtn).toBeDisabled();
 
     await user.click(screen.getByRole('button', { name: /Paciente Convencional/i }));
+    expect(submitBtn).toBeDisabled();
+
+    const keyInput = screen.getByLabelText(/Chave de Autorização \(e-SUS Regulação\)/i);
+    await user.type(keyInput, 'jkkkpn');
+    expect(keyInput).toHaveValue('JKKKPN');
     expect(submitBtn).toBeEnabled();
 
     await user.click(screen.getByRole('button', { name: /Paciente Prioritário/i }));
     await user.click(submitBtn);
-    expect(onConfirm).toHaveBeenCalledWith('PRIORITARIO');
+    expect(onConfirm).toHaveBeenCalledWith('PRIORITARIO', 'JKKKPN');
 
     await user.click(screen.getByRole('button', { name: 'Cancelar' }));
     expect(onClose).toHaveBeenCalled();
