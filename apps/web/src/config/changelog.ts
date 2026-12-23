@@ -32,6 +32,41 @@ export const MAX_UNSEEN_ACCESSES = 3;
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: '1.15.0',
+    date: '23 de dezembro de 2026',
+    summary: 'Carregamento inicial mais rápido, controle de acesso reforçado por perfil, recuperação amigável de falhas e registro unificado de auditoria (LGPD).',
+    items: [
+      {
+        type: 'perf',
+        title: 'Abertura e Navegação Mais Rápidas',
+        description:
+          'O carregamento inicial do sistema foi otimizado para abrir mais rapidamente, carregando cada tela sob demanda conforme você navega pelos módulos.',
+        module: 'Sistema',
+      },
+      {
+        type: 'feat',
+        title: 'Tela de Recuperação com Protocolo para Suporte',
+        description:
+          'Em caso de falha inesperada ou publicação de uma nova versão durante o uso, o sistema exibe uma tela de recuperação com código de protocolo copiável e opções para tentar novamente ou atualizar sem perder o menu lateral.',
+        module: 'Sistema',
+      },
+      {
+        type: 'perf',
+        title: 'Controle de Acesso Reforçado por Perfil',
+        description:
+          'Os módulos de Recepção, Painel TV, Gestão de OCIs e detalhes de solicitações de Regulação passaram a seguir de forma ainda mais rigorosa as permissões do perfil ativo, exibindo no menu apenas o que está liberado para cada usuário.',
+        module: 'Segurança',
+      },
+      {
+        type: 'feat',
+        title: 'Registro Unificado de Auditoria (LGPD)',
+        description:
+          'Cadastros, alterações, exclusões e consultas a informações sensíveis de pacientes e prontuários agora contam com registro unificado de auditoria para maior segurança e conformidade com a LGPD.',
+        module: 'Segurança & LGPD',
+      },
+    ],
+  },
+  {
     version: '1.14.0',
     date: '15 de dezembro de 2026',
     summary: 'Nova Central de Documentação de Fluxos com 6 apresentações interativas, correções no vínculo territorial de pacientes e melhorias de estabilidade.',
