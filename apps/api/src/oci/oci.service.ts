@@ -42,6 +42,8 @@ import { OciCatalogService } from './oci-catalog.service';
 import { OciIndicatorsService } from './oci-indicators.service';
 import { OciAttachmentService } from './oci-attachment.service';
 import { OciApacPoolService } from './oci-apac-pool.service';
+import { OciSchedulingService } from './oci-scheduling.service';
+import { OciAuthorizationService } from './oci-authorization.service';
 
 export * from './oci-domain.helpers';
 
@@ -51,6 +53,8 @@ export class OciService {
   private readonly indicatorsService: OciIndicatorsService;
   private readonly attachmentService: OciAttachmentService;
   private readonly apacPoolService: OciApacPoolService;
+  private readonly schedulingService: OciSchedulingService;
+  private readonly authorizationService: OciAuthorizationService;
 
   constructor(
     @Inject(DATABASE_CONNECTION)
@@ -65,11 +69,18 @@ export class OciService {
     attachmentService?: OciAttachmentService,
     @Optional()
     apacPoolService?: OciApacPoolService,
+    @Optional()
+    schedulingService?: OciSchedulingService,
+    @Optional()
+    authorizationService?: OciAuthorizationService,
   ) {
     this.catalogService = catalogService ?? new OciCatalogService(db);
     this.indicatorsService = indicatorsService ?? new OciIndicatorsService(db, this.catalogService);
     this.attachmentService = attachmentService ?? new OciAttachmentService(db, storageService);
     this.apacPoolService = apacPoolService ?? new OciApacPoolService(db);
+    this.schedulingService = schedulingService ?? new OciSchedulingService(db);
+    this.authorizationService =
+      authorizationService ?? new OciAuthorizationService(db, this.apacPoolService);
   }
 
   async ensureCatalogSeeded(): Promise<void> {
@@ -522,56 +533,7 @@ export class OciService {
   }
 
   async authorizeEpisode(user: any, id: string, dto: AuthorizeOciEpisodeDto) {
-    const [ep] = await this.db
-      .select()
-      .from(schema.ociEpisodes)
-      .where(eq(schema.ociEpisodes.id, id))
-      .limit(1);
-
-    if (!ep) {
-      throw new NotFoundException('Episódio OCI não encontrado.');
-    }
-
-    if (isEpisodeLocked(ep.status)) {
-      throw new BadRequestException(
-        `Não é possível alterar autorização de uma OCI com status "${ep.status}".`,
-      );
-    }
-
-    const incomingApac = dto.apacNumber?.trim();
-    if (incomingApac && incomingApac !== (ep.apacNumber || '').trim()) {
-      await this.apacPoolService.assignSpecificApacNumberInternal(user, ep, incomingApac);
-    }
-
-    const [def] = await this.db
-      .select()
-      .from(schema.ociDefinitions)
-      .where(eq(schema.ociDefinitions.id, ep.ociDefinitionId))
-      .limit(1);
-
-    const now = new Date();
-    const startComp =
-      dto.startCompetency ||
-      `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const endComp = computeEndCompetency(startComp, def?.apacValidityCompetencies || 2);
-
-    await this.db
-      .update(schema.ociEpisodes)
-      .set({
-        status: 'AUTORIZADA',
-        authorizedByUserId: user.id || user.userId,
-        authorizedAt: now.toISOString(),
-        apacNumber: dto.apacNumber?.trim() || ep.apacNumber,
-        sisregKey: dto.sisregKey?.trim() || ep.sisregKey,
-        executingHealthCenterId: dto.executingHealthCenterId || ep.executingHealthCenterId,
-        externalExecutingUnitName: dto.externalExecutingUnitName?.trim() || ep.externalExecutingUnitName,
-        externalExecutingUnitCnes: dto.externalExecutingUnitCnes?.trim() || ep.externalExecutingUnitCnes,
-        apacStartCompetency: startComp,
-        apacEndCompetency: endComp,
-        updatedAt: now.toISOString(),
-      })
-      .where(eq(schema.ociEpisodes.id, id));
-
+    await this.authorizationService.authorizeEpisode(user, id, dto);
     return this.getEpisodeById(id);
   }
 
@@ -847,343 +809,22 @@ export class OciService {
     };
   }
 
-  /**
-   * Lista vagas disponíveis nas escalas (schedule_slots) para Agendamento Coordenado (Combo OCI),
-   * filtrando estritamente pelo procedimento/especialidade da OCI (a menos que showAll=true).
-   */
-  async listAvailableSlots(filters?: {
-    dateFrom?: string;
-    dateTo?: string;
-    executingHealthCenterId?: string;
-    search?: string;
-    specialtyArea?: string;
-    procedureCode?: string;
-    procedureName?: string;
-    category?: string;
-    showAll?: boolean;
-  }) {
-    const today = new Date().toISOString().slice(0, 10);
-    const dateFrom = filters?.dateFrom || today;
-    const dateTo =
-      filters?.dateTo ||
-      new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-
-    const slots = await this.db
-      .select()
-      .from(schema.scheduleSlots)
-      .where(
-        and(
-          eq(schema.scheduleSlots.status, 'DISPONIVEL'),
-          gte(schema.scheduleSlots.date, dateFrom),
-          lte(schema.scheduleSlots.date, dateTo),
-        ),
-      )
-      .orderBy(asc(schema.scheduleSlots.date), asc(schema.scheduleSlots.time))
-      .limit(300);
-
-    if (slots.length === 0) return [];
-
-    const schedIds = [...new Set(slots.map((s) => s.scheduleId))];
-    const schedules = await this.db
-      .select()
-      .from(schema.schedules)
-      .where(inArray(schema.schedules.id, schedIds));
-
-    const hcIds = [...new Set(schedules.map((s) => s.executingHealthCenterId))];
-    const docIds = [...new Set(schedules.map((s) => s.doctorId))];
-    const procIds = [...new Set(schedules.map((s) => s.procedureId).filter(Boolean) as string[])];
-    const groupIds = [
-      ...new Set(schedules.map((s) => s.procedureGroupId).filter(Boolean) as string[]),
-    ];
-
-    const [hcs, docs, procs, groups, docSpecs] = await Promise.all([
-      hcIds.length
-        ? this.db.select().from(schema.healthCenters).where(inArray(schema.healthCenters.id, hcIds))
-        : Promise.resolve([]),
-      docIds.length
-        ? this.db.select().from(schema.doctors).where(inArray(schema.doctors.id, docIds))
-        : Promise.resolve([]),
-      procIds.length
-        ? this.db.select().from(schema.procedures).where(inArray(schema.procedures.id, procIds))
-        : Promise.resolve([]),
-      groupIds.length
-        ? this.db
-            .select()
-            .from(schema.procedureGroups)
-            .where(inArray(schema.procedureGroups.id, groupIds))
-        : Promise.resolve([]),
-      docIds.length
-        ? this.db
-            .select()
-            .from(schema.doctorSpecialties)
-            .where(inArray(schema.doctorSpecialties.doctorId, docIds))
-        : Promise.resolve([]),
-    ]);
-
-    const docUserIds = [...new Set(docs.map((d) => d.userId))];
-    const specIds = [...new Set(docSpecs.map((ds) => ds.specialtyId))];
-    const [docUsers, specs] = await Promise.all([
-      docUserIds.length
-        ? this.db.select().from(schema.users).where(inArray(schema.users.id, docUserIds))
-        : Promise.resolve([]),
-      specIds.length
-        ? this.db.select().from(schema.specialties).where(inArray(schema.specialties.id, specIds))
-        : Promise.resolve([]),
-    ]);
-
-    const schedMap = new Map(schedules.map((s) => [s.id, s]));
-    const hcMap = new Map(hcs.map((h) => [h.id, h]));
-    const docMap = new Map(docs.map((d) => [d.id, d]));
-    const userMap = new Map(docUsers.map((u) => [u.id, u]));
-    const procMap = new Map(procs.map((p) => [p.id, p]));
-    const groupMap = new Map(groups.map((g) => [g.id, g]));
-    const specMap = new Map(specs.map((s) => [s.id, s]));
-
-    const specsByDoctor = new Map<string, string[]>();
-    for (const ds of docSpecs) {
-      const sp = specMap.get(ds.specialtyId);
-      if (!sp) continue;
-      const list = specsByDoctor.get(ds.doctorId) || [];
-      list.push(sp.name);
-      specsByDoctor.set(ds.doctorId, list);
-    }
-
-    const searchNorm = (filters?.search || '').trim().toLowerCase();
-
-    return slots
-      .map((slot) => {
-        const sched = schedMap.get(slot.scheduleId);
-        if (!sched || !sched.isActive) return null;
-        if (
-          filters?.executingHealthCenterId &&
-          sched.executingHealthCenterId !== filters.executingHealthCenterId
-        ) {
-          return null;
-        }
-        const hc = hcMap.get(sched.executingHealthCenterId);
-        const doc = docMap.get(sched.doctorId);
-        const docUser = doc ? userMap.get(doc.userId) : null;
-        const proc = sched.procedureId ? procMap.get(sched.procedureId) : null;
-        const group = sched.procedureGroupId ? groupMap.get(sched.procedureGroupId) : null;
-        const doctorSpecialtyNames = specsByDoctor.get(sched.doctorId) || [];
-
-        if (!filters?.showAll && (filters?.specialtyArea || filters?.procedureName || filters?.category)) {
-          const matched = doesSlotMatchOciProcedure(
-            {
-              procedureCode: proc?.code,
-              procedureName: proc?.name,
-              procedureGroupName: group?.name,
-              doctorSpecialtyNames,
-              scheduleCbo: sched.cbo,
-              scheduleType: sched.scheduleType,
-            },
-            {
-              specialtyArea: filters.specialtyArea,
-              procedureCode: filters.procedureCode,
-              procedureName: filters.procedureName,
-              category: filters.category,
-            },
-          );
-          if (!matched) return null;
-        }
-
-        const row = {
-          id: slot.id,
-          scheduleId: slot.scheduleId,
-          date: slot.date,
-          time: slot.time,
-          slotType: slot.slotType,
-          executingHealthCenterId: sched.executingHealthCenterId,
-          executingUnitName: hc?.name || 'Unidade Executante',
-          doctorName: docUser?.name || 'Profissional',
-          procedureName: proc?.name || group?.name || sched.scheduleType,
-          procedureCode: proc?.code || null,
-        };
-
-        if (searchNorm) {
-          const hay = `${row.executingUnitName} ${row.doctorName} ${row.procedureName} ${row.date}`
-            .toLowerCase();
-          if (!hay.includes(searchNorm)) return null;
-        }
-        return row;
-      })
-      .filter(Boolean);
+  async listAvailableSlots(filters?: Parameters<OciSchedulingService['listAvailableSlots']>[0]) {
+    return this.schedulingService.listAvailableSlots(filters);
   }
 
-  /**
-   * Agendamento Coordenado (Combo NGC): vincula vaga real de schedule_slots ou data/local manual ao item da OCI.
-   */
   async scheduleEpisodeItem(
     user: any,
     episodeId: string,
     itemId: string,
     dto: ScheduleOciItemDto,
   ) {
-    const [ep] = await this.db
-      .select()
-      .from(schema.ociEpisodes)
-      .where(eq(schema.ociEpisodes.id, episodeId))
-      .limit(1);
-
-    if (!ep) {
-      throw new NotFoundException('Episódio OCI não encontrado.');
-    }
-
-    const [item] = await this.db
-      .select()
-      .from(schema.ociEpisodeItems)
-      .where(
-        and(eq(schema.ociEpisodeItems.id, itemId), eq(schema.ociEpisodeItems.episodeId, episodeId)),
-      )
-      .limit(1);
-
-    if (!item) {
-      throw new NotFoundException('Procedimento do episódio OCI não encontrado.');
-    }
-
-    const nowIso = new Date().toISOString();
-    let scheduledDate = dto.scheduledDate || item.scheduledDate || null;
-    let scheduledTime = dto.scheduledTime || item.scheduledTime || null;
-    let executingUnitName = dto.executingUnitName?.trim() || item.executingUnitName || null;
-    let scheduleSlotId: string | null = item.scheduleSlotId || null;
-
-    if (dto.scheduleSlotId) {
-      const [slot] = await this.db
-        .select()
-        .from(schema.scheduleSlots)
-        .where(eq(schema.scheduleSlots.id, dto.scheduleSlotId))
-        .limit(1);
-
-      if (!slot) {
-        throw new NotFoundException('Horário da agenda (slot) não encontrado.');
-      }
-      if (slot.status !== 'DISPONIVEL' && slot.id !== item.scheduleSlotId) {
-        throw new BadRequestException('O horário selecionado não está mais disponível.');
-      }
-
-      // Libera slot anterior se o item estiver sendo remarcado
-      if (item.scheduleSlotId && item.scheduleSlotId !== slot.id) {
-        await this.db
-          .update(schema.scheduleSlots)
-          .set({
-            status: 'DISPONIVEL',
-            patientId: null,
-            bookedByUserId: null,
-            bookedAt: null,
-            updatedAt: nowIso,
-          })
-          .where(eq(schema.scheduleSlots.id, item.scheduleSlotId));
-      }
-
-      // Reserva o novo slot
-      await this.db
-        .update(schema.scheduleSlots)
-        .set({
-          status: 'AGENDADO',
-          patientId: ep.patientId,
-          bookedByUserId: user.id || user.userId,
-          bookedAt: nowIso,
-          updatedAt: nowIso,
-        })
-        .where(eq(schema.scheduleSlots.id, slot.id));
-
-      const [sched] = await this.db
-        .select()
-        .from(schema.schedules)
-        .where(eq(schema.schedules.id, slot.scheduleId))
-        .limit(1);
-
-      if (sched && !executingUnitName) {
-        const [hc] = await this.db
-          .select()
-          .from(schema.healthCenters)
-          .where(eq(schema.healthCenters.id, sched.executingHealthCenterId))
-          .limit(1);
-        executingUnitName = hc?.name || executingUnitName;
-      }
-
-      scheduleSlotId = slot.id;
-      scheduledDate = slot.date;
-      scheduledTime = slot.time;
-    }
-
-    if (!scheduledDate) {
-      throw new BadRequestException(
-        'Informe uma vaga da agenda ou uma data de agendamento (YYYY-MM-DD).',
-      );
-    }
-
-    await this.db
-      .update(schema.ociEpisodeItems)
-      .set({
-        status: 'AGENDADO',
-        scheduleSlotId,
-        scheduledDate,
-        scheduledTime,
-        executingUnitName,
-        preparationNotes:
-          dto.preparationNotes !== undefined ? dto.preparationNotes.trim() : item.preparationNotes,
-        updatedAt: nowIso,
-      })
-      .where(eq(schema.ociEpisodeItems.id, itemId));
-
-    // Avança status de AUTORIZADA -> EM_EXECUCAO ao agendar o primeiro item
-    if (ep.status === 'AUTORIZADA') {
-      await this.db
-        .update(schema.ociEpisodes)
-        .set({
-          status: 'EM_EXECUCAO',
-          updatedAt: nowIso,
-        })
-        .where(eq(schema.ociEpisodes.id, episodeId));
-    }
-
+    await this.schedulingService.scheduleEpisodeItem(user, episodeId, itemId, dto);
     return this.getEpisodeById(episodeId);
   }
 
-  /**
-   * Registra falta/absenteísmo do paciente em um procedimento da OCI, liberando o slot na agenda.
-   */
   async recordItemAbsence(episodeId: string, itemId: string, dto: RecordOciAbsenceDto) {
-    const [item] = await this.db
-      .select()
-      .from(schema.ociEpisodeItems)
-      .where(
-        and(eq(schema.ociEpisodeItems.id, itemId), eq(schema.ociEpisodeItems.episodeId, episodeId)),
-      )
-      .limit(1);
-
-    if (!item) {
-      throw new NotFoundException('Procedimento do episódio OCI não encontrado.');
-    }
-
-    const nowIso = new Date().toISOString();
-
-    // Libera vaga vinculada para evitar desperdício na escala
-    if (item.scheduleSlotId) {
-      await this.db
-        .update(schema.scheduleSlots)
-        .set({
-          status: 'DISPONIVEL',
-          patientId: null,
-          bookedByUserId: null,
-          bookedAt: null,
-          updatedAt: nowIso,
-        })
-        .where(eq(schema.scheduleSlots.id, item.scheduleSlotId));
-    }
-
-    await this.db
-      .update(schema.ociEpisodeItems)
-      .set({
-        status: 'FALTA',
-        scheduleSlotId: null,
-        absenceCount: (item.absenceCount || 0) + 1,
-        lastAbsenceReason: dto.reason?.trim() || 'Paciente não compareceu ao agendamento.',
-        updatedAt: nowIso,
-      })
-      .where(eq(schema.ociEpisodeItems.id, itemId));
-
+    await this.schedulingService.recordItemAbsence(episodeId, itemId, dto);
     return this.getEpisodeById(episodeId);
   }
 
@@ -1218,74 +859,8 @@ export class OciService {
     return this.getEpisodeById(id);
   }
 
-  /**
-   * Auditoria e Fechamento de Faturamento APAC (PRONTA_FATURAMENTO -> FATURADA).
-   */
   async billEpisodeApac(user: any, id: string, dto: BillOciApacDto) {
-    const [ep] = await this.db
-      .select()
-      .from(schema.ociEpisodes)
-      .where(eq(schema.ociEpisodes.id, id))
-      .limit(1);
-
-    if (!ep) {
-      throw new NotFoundException('Episódio OCI não encontrado.');
-    }
-
-    if (ep.executionScope !== 'MUNICIPAL') {
-      throw new BadRequestException(
-        'Apenas OCIs de execução municipal são faturadas em APAC pelo município.',
-      );
-    }
-
-    const [patient] = await this.db
-      .select()
-      .from(schema.patients)
-      .where(eq(schema.patients.id, ep.patientId))
-      .limit(1);
-
-    if (!patient || (patient.cpf || '').replace(/\D/g, '').length !== 11) {
-      throw new BadRequestException(
-        'Auditoria APAC bloqueada: paciente sem CPF válido (Res. CIB-PB 266/2024).',
-      );
-    }
-
-    if (!ep.apacNumber) {
-      throw new BadRequestException(
-        'Auditoria APAC bloqueada: informe o número da autorização APAC antes de faturar.',
-      );
-    }
-
-    const items = await this.db
-      .select()
-      .from(schema.ociEpisodeItems)
-      .where(eq(schema.ociEpisodeItems.episodeId, id));
-
-    const mandatoryPending = items.filter((i) => i.isMandatory && i.status !== 'REALIZADO');
-    if (mandatoryPending.length > 0) {
-      throw new BadRequestException(
-        `Auditoria APAC bloqueada: procedimentos obrigatórios pendentes (${mandatoryPending.map((m) => m.procedureName).join(', ')}).`,
-      );
-    }
-
-    const now = new Date();
-    const billingCompetency =
-      dto.billingCompetency ||
-      ep.apacStartCompetency ||
-      `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-
-    await this.db
-      .update(schema.ociEpisodes)
-      .set({
-        status: 'FATURADA',
-        billedByUserId: user.id || user.userId,
-        billedAt: now.toISOString(),
-        billingCompetency,
-        billingNotes: dto.billingNotes?.trim() || null,
-        updatedAt: now.toISOString(),
-      })
-      .where(eq(schema.ociEpisodes.id, id));
-
+    await this.authorizationService.billEpisodeApac(user, id, dto);
     return this.getEpisodeById(id);
   }
 
@@ -1392,165 +967,12 @@ export class OciService {
   // ============================================================================
 
   async addEpisodeAuthorization(user: any, episodeId: string, dto: UpsertOciAuthorizationDto) {
-    const [ep] = await this.db
-      .select()
-      .from(schema.ociEpisodes)
-      .where(eq(schema.ociEpisodes.id, episodeId))
-      .limit(1);
-
-    if (!ep) {
-      throw new NotFoundException('Episódio OCI não encontrado.');
-    }
-    if (isEpisodeLocked(ep.status)) {
-      throw new BadRequestException(
-        `Não é possível adicionar autorizações em uma OCI com status "${ep.status}".`,
-      );
-    }
-
-    const [def] = await this.db
-      .select()
-      .from(schema.ociDefinitions)
-      .where(eq(schema.ociDefinitions.id, ep.ociDefinitionId))
-      .limit(1);
-
-    const existingAuths = await this.db
-      .select()
-      .from(schema.ociEpisodeAuthorizations)
-      .where(eq(schema.ociEpisodeAuthorizations.episodeId, episodeId));
-
-    const now = new Date();
-    const nowIso = now.toISOString();
-    const startComp =
-      dto.startCompetency?.trim() ||
-      ep.apacStartCompetency ||
-      `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const endComp = computeEndCompetency(startComp, def?.apacValidityCompetencies || 2);
-
-    const incomingApac = dto.apacNumber?.trim() || null;
-    const isPrimary = dto.isPrimary === true || existingAuths.length === 0;
-
-    if (incomingApac && incomingApac !== (ep.apacNumber || '').trim()) {
-      await this.apacPoolService.assignSpecificApacNumberInternal(user, ep, incomingApac);
-    }
-
-    // Se já existia autorização legada diretamente na OCI e esta é a 1ª na nova tabela,
-    // preserva os dados legados sem perda criando um registro histórico se diferirem.
-    if (
-      existingAuths.length === 0 &&
-      (ep.sisregKey || ep.externalExecutingUnitName || ep.apacNumber) &&
-      !isPrimary
-    ) {
-      await this.db.insert(schema.ociEpisodeAuthorizations).values({
-        id: crypto.randomUUID(),
-        episodeId,
-        procedureLabel: 'Autorização Principal (Registro Anterior)',
-        apacNumber: ep.apacNumber,
-        sisregKey: ep.sisregKey,
-        executingUnitName: ep.externalExecutingUnitName,
-        executingUnitCnes: ep.externalExecutingUnitCnes,
-        startCompetency: ep.apacStartCompetency || startComp,
-        endCompetency: ep.apacEndCompetency || endComp,
-        isPrimary: true,
-        createdByUserId: ep.authorizedByUserId || user.id || user.userId,
-        createdAt: ep.authorizedAt || nowIso,
-        updatedAt: nowIso,
-      });
-    }
-
-    const authId = crypto.randomUUID();
-    await this.db.insert(schema.ociEpisodeAuthorizations).values({
-      id: authId,
-      episodeId,
-      episodeItemId: dto.episodeItemId || null,
-      procedureLabel: dto.procedureLabel?.trim() || null,
-      apacNumber: incomingApac,
-      sisregKey: dto.sisregKey?.trim() || null,
-      executingUnitName: dto.executingUnitName?.trim() || null,
-      executingUnitCnes: dto.executingUnitCnes?.trim() || null,
-      startCompetency: startComp,
-      endCompetency: endComp,
-      notes: dto.notes?.trim() || null,
-      isPrimary,
-      createdByUserId: user.id || user.userId,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    });
-
-    // Sincroniza campos principais da OCI se for primária ou se a OCI ainda estiver SOLICITADA
-    const episodePatch: Record<string, any> = {
-      updatedAt: nowIso,
-    };
-    if (ep.status === 'SOLICITADA') {
-      episodePatch.status = 'AUTORIZADA';
-      episodePatch.authorizedByUserId = user.id || user.userId;
-      episodePatch.authorizedAt = nowIso;
-    }
-    if (isPrimary || !ep.apacStartCompetency) {
-      episodePatch.apacStartCompetency = startComp;
-      episodePatch.apacEndCompetency = endComp;
-    }
-    if (incomingApac && (isPrimary || !ep.apacNumber)) {
-      episodePatch.apacNumber = incomingApac;
-    }
-    if (dto.sisregKey?.trim() && (isPrimary || !ep.sisregKey)) {
-      episodePatch.sisregKey = dto.sisregKey.trim();
-    }
-    if (dto.executingUnitName?.trim() && (isPrimary || !ep.externalExecutingUnitName)) {
-      episodePatch.externalExecutingUnitName = dto.executingUnitName.trim();
-    }
-    if (dto.executingUnitCnes?.trim() && (isPrimary || !ep.externalExecutingUnitCnes)) {
-      episodePatch.externalExecutingUnitCnes = dto.executingUnitCnes.trim();
-    }
-
-    await this.db
-      .update(schema.ociEpisodes)
-      .set(episodePatch)
-      .where(eq(schema.ociEpisodes.id, episodeId));
-
+    await this.authorizationService.addEpisodeAuthorization(user, episodeId, dto);
     return this.getEpisodeById(episodeId);
   }
 
   async deleteEpisodeAuthorization(user: any, episodeId: string, authId: string) {
-    const [ep] = await this.db
-      .select()
-      .from(schema.ociEpisodes)
-      .where(eq(schema.ociEpisodes.id, episodeId))
-      .limit(1);
-
-    if (!ep) {
-      throw new NotFoundException('Episódio OCI não encontrado.');
-    }
-    if (isEpisodeLocked(ep.status)) {
-      throw new BadRequestException(
-        `Não é possível remover autorizações de uma OCI com status "${ep.status}".`,
-      );
-    }
-
-    const [auth] = await this.db
-      .select()
-      .from(schema.ociEpisodeAuthorizations)
-      .where(
-        and(
-          eq(schema.ociEpisodeAuthorizations.id, authId),
-          eq(schema.ociEpisodeAuthorizations.episodeId, episodeId),
-        ),
-      )
-      .limit(1);
-
-    if (!auth) {
-      throw new NotFoundException('Autorização NGR não encontrada.');
-    }
-
-    if (auth.apacNumber && !canManageApacNumber(user)) {
-      throw new ForbiddenException(
-        'Apenas Regulador, Coordenador de Unidade ou Administrador pode remover uma autorização com número APAC.',
-      );
-    }
-
-    await this.db
-      .delete(schema.ociEpisodeAuthorizations)
-      .where(eq(schema.ociEpisodeAuthorizations.id, authId));
-
+    await this.authorizationService.deleteEpisodeAuthorization(user, episodeId, authId);
     return this.getEpisodeById(episodeId);
   }
 

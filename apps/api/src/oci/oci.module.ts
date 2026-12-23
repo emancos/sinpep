@@ -7,6 +7,8 @@ import { OciCatalogService } from './oci-catalog.service';
 import { OciIndicatorsService } from './oci-indicators.service';
 import { OciAttachmentService } from './oci-attachment.service';
 import { OciApacPoolService } from './oci-apac-pool.service';
+import { OciSchedulingService } from './oci-scheduling.service';
+import { OciAuthorizationService } from './oci-authorization.service';
 
 @Module({
   imports: [DatabaseModule, StorageModule],
@@ -17,6 +19,8 @@ import { OciApacPoolService } from './oci-apac-pool.service';
     OciIndicatorsService,
     OciAttachmentService,
     OciApacPoolService,
+    OciSchedulingService,
+    OciAuthorizationService,
   ],
   exports: [
     OciService,
@@ -24,6 +28,8 @@ import { OciApacPoolService } from './oci-apac-pool.service';
     OciIndicatorsService,
     OciAttachmentService,
     OciApacPoolService,
+    OciSchedulingService,
+    OciAuthorizationService,
   ],
 })
 export class OciModule {}
