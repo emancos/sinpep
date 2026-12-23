@@ -485,6 +485,35 @@ export class DatabaseMigrationService implements OnModuleInit {
 
         CREATE INDEX IF NOT EXISTS idx_reg_requests_status_priority_created
           ON regulation_requests (status, priority, created_at ASC);
+
+        CREATE TABLE IF NOT EXISTS audit_logs (
+          id UUID PRIMARY KEY NOT NULL,
+          action TEXT NOT NULL,
+          resource TEXT NOT NULL,
+          resource_id TEXT,
+          http_method TEXT NOT NULL,
+          path TEXT NOT NULL,
+          status_code INTEGER NOT NULL,
+          actor_user_id UUID REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL,
+          actor_name TEXT,
+          actor_email TEXT,
+          actor_profile TEXT,
+          health_center_id UUID,
+          ip_address TEXT,
+          user_agent TEXT,
+          duration_ms INTEGER,
+          metadata JSONB,
+          created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at
+          ON audit_logs (created_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_created
+          ON audit_logs (actor_user_id, created_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_audit_logs_resource_created
+          ON audit_logs (resource, resource_id, created_at DESC);
       `);
 
       // Seed das 62 Especialidades Médicas e CBOs Oficiais (idempotente)

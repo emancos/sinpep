@@ -1,105 +1,98 @@
-# Projeto Base (Boilerplate)
+# SINPeP — Sistema Integrado de Prontuário Eletrônico, Regulação e OCI
 
-Um projeto base limpo, focado em fornecer uma infraestrutura sólida de Autenticação e Gestão de Usuários (RBAC) para o desenvolvimento de novas aplicações.
-Esta base utiliza uma arquitetura **Monorepo** gerenciada pelo Turborepo, dividida entre uma API em NestJS e um Frontend Web em React.
+Plataforma municipal de saúde pública construída em monorepo (**Turborepo**), unificando **Regulação Municipal**, **Ofertas de Cuidados Integrados (OCI / APAC)**, **Prontuário Eletrônico**, **Agenda & Recepção (com Painel TV)**, **Gestão de Escalas e Cotas**, **Produção BPA** e **Relatórios/BI**.
 
-## ✨ Features Incluídas
+## Principais Módulos
 
-- **Arquitetura Monorepo:** Configurado com `Turborepo` para fácil orquestração e compartilhamento de scripts entre projetos.
-- **Backend (API):**
-  - **NestJS:** Framework progressivo para Node.js.
-  - **Prisma ORM:** Integração pronta para bancos PostgreSQL, simplificando as migrations e acesso a dados.
-  - **Autenticação Segura:** Autenticação via JWT (JSON Web Token) configurada nativamente.
-  - **Gestão de Perfis e Permissões (RBAC):** Sistema completo para criar diferentes níveis de acesso (Admin, etc) vinculando usuários aos seus respectivos perfis e permissões granulares no banco de dados.
-  - **Recuperação de Senha:** Envio automático de e-mail integrado e geração de token seguro para redefinição de senhas.
-- **Frontend (Web):**
-  - **React + Vite:** Configuração moderna para tempo de build otimizado e HMR (Hot Module Replacement) instantâneo.
-  - **Tailwind CSS:** Para estilização utilitária e design system responsivo e moderno.
-  - **Gerenciamento de Estado:** Configurado com `Zustand` para gerenciar a sessão do usuário conectado (`useAuthStore`).
-  - **Roteamento Protegido:** Rotas privadas do React Router que bloqueiam usuários sem as permissões adequadas e sem login.
-  - **Design Dinâmico:** Estrutura de Layout e Login premium (com dark mode implementado).
+- **Central de Regulação & Solicitante (UBS):** Fluxo guiado em etapas, priorização clínica, fila de espera com auto-agendamento, devoluções auditáveis, importação e-SUS Regulação e protocolo/token de confirmação.
+- **Gestão de OCIs (PMAE / CIB-PB):** Episódios OCI, controle de SLA por semáforo, agendamento coordenado em escalas, pool de faixas APAC, faturamento, anexos clínicos e indicadores PAR.
+- **Prontuário Eletrônico:** Evolução clínica estruturada, CID-10, prescrição de medicamentos, solicitação de exames, retornos, anexos e geração de documentos em PDF.
+- **Agenda, Recepção & Ambulatórios:** Check-in unificado SINPeP + e-SUS Regulação, fila de espera priorizada/intercalada, alocação de consultórios e Painel TV em tempo real via WebSockets (Socket.IO + Redis).
+- **Agendas, Escalas & Cotas:** Controle de conflitos de horários, distribuição de cotas por unidade solicitante e grupos de procedimentos SIGTAP.
+- **Produção BPA & Relatórios/BI:** Consolidação de produção ambulatorial e dashboards contextualizados por perfil.
+- **Segurança, Auditoria LGPD & Observabilidade:** RBAC multi-perfil, proteção de rotas por permissão, trilha de auditoria unificada (`audit_logs`), Error Boundary global/por rota e telemetria de erros do frontend (`POST /telemetry/frontend-errors`).
 
----
+## Stack Tecnológica
 
-## 🚀 Como Iniciar o Projeto
+- **Monorepo:** Turborepo + npm workspaces
+- **Backend (`apps/api`):** NestJS 11, Drizzle ORM, PostgreSQL, Redis (adaptador Socket.IO), MinIO/S3 ou armazenamento local, Jest
+- **Frontend (`apps/web`):** React 19, TypeScript, Vite 8 (com code splitting por rota), Tailwind CSS, TanStack Query, Zustand, React Router, Vitest + Testing Library
 
-### 1. Requisitos Prévios
-- [Node.js](https://nodejs.org/en/) (v18 ou superior recomendado).
-- [PostgreSQL](https://www.postgresql.org/) instalado e rodando na sua máquina ou em nuvem.
+## Requisitos Prévios
 
-### 2. Instalação de Dependências
-Na raiz do **Projeto Base**, execute o comando abaixo para instalar todas as dependências dos repositórios:
+- Node.js 20+
+- PostgreSQL 15+ (ou Docker + Docker Compose)
+- Redis (opcional para sincronização de WebSockets entre réplicas)
 
-```bash
-npm install
-```
+## Setup Local
 
-### 3. Configuração de Ambiente (.env)
-Você precisará configurar as variáveis de ambiente na API e na Web. Foram deixados arquivos de ambiente prontos, mas você deve revisá-los.
+1. **Instale as dependências:**
+   ```bash
+   npm install
+   ```
 
-**Para a API (`apps/api/.env`):**
-Crie ou edite o `.env` definindo sua string de conexão com o banco e segredos.
-```env
-# Database connection string (Altere user, password e database conforme seu local)
-DATABASE_URL="postgresql://postgres:postgres@localhost:5432/base_db?schema=public"
+2. **Suba o banco de dados (opcional via Docker):**
+   ```bash
+   docker compose -f docker-compose.db.yml up -d
+   ```
 
-# App Settings
-APP_NAME="Sistema Base"
-PORT=3333
+3. **Configure as variáveis de ambiente:**
+   - API (`apps/api/.env`): `DATABASE_URL`, `JWT_SECRET`, `PORT` (padrão `3000`), `FRONTEND_URL`, e variáveis opcionais de `REDIS_URL` / S3 (`STORAGE_DRIVER`, `S3_*`).
+   - Web (`apps/web/.env`): `VITE_API_URL` (ex.: `http://localhost:3000`), `VITE_APP_NAME`.
 
-# JWT
-JWT_SECRET="sua-chave-secreta-muito-segura"
+4. **Execute em modo desenvolvimento:**
+   ```bash
+   npm run dev
+   ```
+   - API: `http://localhost:3000` (healthcheck em `GET /health`)
+   - Web: `http://localhost:5173`
 
-# Frontend
-FRONTEND_URL="http://localhost:5173"
-```
+> **Nota sobre e-SUS Regulação:** Por conta de bloqueios de IP em VPSs pela API externa do e-SUS Regulação, as chamadas ao cliente e-SUS (`apps/web/src/services/esusClient.ts` e `esusImport.ts`) são executadas diretamente pelo navegador do usuário.
 
-**Para a WEB (`apps/web/.env`):**
-```env
-VITE_API_URL=http://localhost:3333
-VITE_APP_NAME="Sistema Base"
-```
-
-### 4. Configuração do Banco de Dados (Prisma)
-Com as variáveis de ambiente prontas, entre na pasta da API e sincronize seu esquema Prisma com o PostgreSQL:
+## Scripts Principais
 
 ```bash
-cd apps/api
-npx prisma db push
-```
-*(Nota: O `db push` criará as tabelas. Em ambientes de produção, prefira gerar e rodar migrations com `npx prisma migrate dev`).*
-
-Para alimentar o banco com os dados básicos de funcionamento (Permissões de Admin, Perfil e Usuário base), execute a seed:
-```bash
-npx prisma db seed
-```
-**Credenciais de Acesso padrão após a seed:**
-- **Email:** `admin@system.com`
-- **Senha:** `123456`
-
-Volte para a pasta raiz do projeto após finalizar:
-```bash
-cd ../..
-```
-
-### 5. Executando o Projeto
-Para iniciar simultaneamente a API NestJS e o painel Frontend do React em modo desenvolvimento, rode na raiz do monorepo:
-
-```bash
+# Desenvolvimento simultâneo (API + Web)
 npm run dev
+
+# Build de produção
+npm run build
+
+# Testes unitários e de integração
+npm run test
+
+# Testes com relatório de cobertura (API + Web)
+npm run test:cov
+
+# Validação automática dos limites de cobertura (70% a 85%)
+npm run test:check-bounds
 ```
 
-Acesse o sistema no seu navegador: **[http://localhost:5173](http://localhost:5173)**
-
----
-
-## 📂 Estrutura de Pastas
+## Estrutura do Repositório
 
 ```text
-Projeto base/
+sinpep/
 ├── apps/
-│   ├── api/            # Backend (NestJS + Prisma)
-│   └── web/            # Frontend (React + Vite + Tailwind)
-├── package.json        # Dependências compartilhadas (Workspace)
-└── turbo.json          # Orquestração do Monorepo
+│   ├── api/                 # Backend NestJS + Drizzle ORM + PostgreSQL
+│   │   └── src/
+│   │       ├── audit/       # Trilha de Auditoria Unificada (LGPD)
+│   │       ├── auth/        # JWT, RBAC multi-perfil e Guards
+│   │       ├── database/    # Schema Drizzle e migrações idempotentes
+│   │       ├── oci/         # Gestão de OCIs, APACs e indicadores
+│   │       ├── regulation/  # Regulação, auto-agendamento e e-SUS
+│   │       ├── schedules/   # Escalas, conflitos, dependências e booking
+│   │       └── telemetry/   # Ingestão de erros do frontend
+│   └── web/                 # Frontend React + Vite + Tailwind CSS
+│       └── src/
+│           ├── components/  # ErrorBoundary, ProtectedRoute, Layout, etc.
+│           ├── config/      # Permissões de rotas, versão e changelog
+│           ├── pages/       # Páginas com lazy loading por rota
+│           └── services/    # Cliente HTTP padronizado (api.ts) e telemetria
+├── docs/                    # Documentação técnica e LGPD
+├── scripts/                 # Utilitários de CI (check-coverage-bounds.mjs)
+└── .github/workflows/       # Pipeline de CI de testes e cobertura
 ```
+
+## Documentação Adicional
+
+- [Arquitetura, RBAC, Auditoria LGPD e Observabilidade](docs/ARCHITECTURE_AND_LGPD.md)

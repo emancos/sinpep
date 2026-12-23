@@ -2106,6 +2106,39 @@ export const ociApacNumbers = pgTable("oci_apac_numbers", {
   }).onUpdate("cascade").onDelete("set null"),
 ]);
 
+// ============================================================================
+// TRILHA DE AUDITORIA UNIFICADA (LGPD)
+// ============================================================================
+export const auditLogs = pgTable("audit_logs", {
+  id: uuid("id").primaryKey().notNull(),
+  action: text("action").notNull(), // CREATE | READ_SENSITIVE | UPDATE | DELETE | EXPORT | AUTH_LOGIN | AUTH_SWITCH_PROFILE | AUTH_LOGOUT
+  resource: text("resource").notNull(), // patients | medical-records | regulation | oci | users | schedules | bpa | reports | auth | ...
+  resourceId: text("resource_id"),
+  httpMethod: text("http_method").notNull(),
+  path: text("path").notNull(),
+  statusCode: integer("status_code").notNull(),
+  actorUserId: uuid("actor_user_id"),
+  actorName: text("actor_name"),
+  actorEmail: text("actor_email"),
+  actorProfile: text("actor_profile"),
+  healthCenterId: uuid("health_center_id"),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  durationMs: integer("duration_ms"),
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at", { precision: 3, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+  index("idx_audit_logs_created_at").on(table.createdAt),
+  index("idx_audit_logs_actor_created").on(table.actorUserId, table.createdAt),
+  index("idx_audit_logs_resource_created").on(table.resource, table.resourceId, table.createdAt),
+  foreignKey({
+    columns: [table.actorUserId],
+    foreignColumns: [users.id],
+    name: "audit_logs_actor_user_id_fkey",
+  }).onUpdate("cascade").onDelete("set null"),
+]);
+
+
 
 
 

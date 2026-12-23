@@ -28,6 +28,7 @@ import { BpaModule } from './bpa/bpa.module';
 import { OciModule } from './oci/oci.module';
 import { DocsModule } from './docs/docs.module';
 import { TelemetryModule } from './telemetry/telemetry.module';
+import { AuditModule } from './audit/audit.module';
 
 @Module({
   imports: [
@@ -58,6 +59,7 @@ import { TelemetryModule } from './telemetry/telemetry.module';
     OciModule,
     DocsModule,
     TelemetryModule,
+    AuditModule,
   ],
   controllers: [AppController],
   providers: [AppService],
