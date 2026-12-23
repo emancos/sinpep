@@ -5,6 +5,7 @@ import * as schema from './schema';
 import { sql, eq } from 'drizzle-orm';
 import * as crypto from 'crypto';
 import { MEDICAL_SPECIALTIES_SEED } from './specialties-seed.data';
+import { normalizeLegacyEsusAddress } from '../common/utils/esus-patient-normalizer.util';
 
 @Injectable()
 export class DatabaseMigrationService implements OnModuleInit {
@@ -515,7 +516,38 @@ export class DatabaseMigrationService implements OnModuleInit {
 
         CREATE INDEX IF NOT EXISTS idx_audit_logs_resource_created
           ON audit_logs (resource, resource_id, created_at DESC);
+
+        -- Saneamento idempotente de gênero legado (importações e-SUS anteriores)
+        UPDATE patients SET gender = 'MASCULINO' WHERE UPPER(TRIM(gender)) IN ('M', 'MASCULINO', 'MASC') AND gender <> 'MASCULINO';
+        UPDATE patients SET gender = 'FEMININO' WHERE UPPER(TRIM(gender)) IN ('F', 'FEMININO', 'FEM') AND gender <> 'FEMININO';
+        UPDATE patients SET gender = 'OUTRO' WHERE UPPER(TRIM(gender)) = 'OUTRO' AND gender <> 'OUTRO';
       `);
+
+      // Saneamento idempotente de endereços legados importados via e-SUS
+      try {
+        const legacyPatients = await this.db
+          .select({ id: schema.patients.id, address: schema.patients.address })
+          .from(schema.patients)
+          .where(
+            sql`${schema.patients.address} IS NOT NULL AND (
+              (${schema.patients.address} NOT LIKE '% - %' AND (${schema.patients.address} ~* ',\\s*CEP\\s+\\d{5}-?\\d{3}' OR ${schema.patients.address} ~* ',\\s*n[º°]\\s*'))
+              OR ${schema.patients.address} LIKE '%undefined%'
+              OR ${schema.patients.address} ~* 'CEP:\\s*\\d{8}$'
+            )`,
+          );
+
+        for (const p of legacyPatients) {
+          const normalized = normalizeLegacyEsusAddress(p.address);
+          if (normalized && normalized !== p.address) {
+            await this.db
+              .update(schema.patients)
+              .set({ address: normalized, updatedAt: new Date().toISOString() })
+              .where(eq(schema.patients.id, p.id));
+          }
+        }
+      } catch (addrErr) {
+        this.logger.warn('Aviso ao normalizar endereços legados do e-SUS:', addrErr);
+      }
 
       // Seed das 62 Especialidades Médicas e CBOs Oficiais (idempotente)
       const existingSpecialties = await this.db.select().from(schema.specialties);

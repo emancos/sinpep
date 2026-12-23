@@ -156,6 +156,28 @@ export const formatCEP = (cep: string) => {
     return `${clean.slice(0, 5)}-${clean.slice(5)}`;
 };
 
+export const normalizePatientGender = (gender?: string | null): string => {
+    const clean = String(gender ?? '')
+        .trim()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase();
+    if (!clean) return '';
+    if (clean === 'M' || clean === 'MASCULINO' || clean === 'MASC' || clean === '1') return 'MASCULINO';
+    if (clean === 'F' || clean === 'FEMININO' || clean === 'FEM' || clean === '2') return 'FEMININO';
+    return 'OUTRO';
+};
+
+export const extractDateInputValue = (dateValue?: string | null): string => {
+    const clean = String(dateValue ?? '').trim();
+    if (!clean) return '';
+    const isoMatch = clean.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (isoMatch) return isoMatch[1];
+    const brMatch = clean.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+    if (brMatch) return `${brMatch[3]}-${brMatch[2]}-${brMatch[1]}`;
+    return '';
+};
+
 export const parseAddressString = (addressString?: string | null) => {
     const defaultAddress = {
         zipCode: '',
@@ -171,7 +193,39 @@ export const parseAddressString = (addressString?: string | null) => {
     if (!addressString) return defaultAddress;
 
     try {
-        const parts = addressString.split(' - ').map((p) => p.trim());
+        // Fallback para endereços legados do importador e-SUS (separados por vírgula, sem " - ")
+        if (
+            !addressString.includes(' - ') &&
+            (/\bCEP\s+\d{5}-?\d{3}\b/i.test(addressString) || /,\s*n[º°]\s*/i.test(addressString))
+        ) {
+            const tokens = addressString.split(',').map((t) => t.trim()).filter(Boolean);
+            let zipCode = '';
+            if (tokens.length > 0 && /^CEP[:\s]+/i.test(tokens[tokens.length - 1])) {
+                zipCode = formatCEP(tokens.pop()!.replace(/^CEP[:\s]+/i, '').trim());
+            }
+
+            const street = tokens.shift() || '';
+            let number = '';
+            if (tokens.length > 0 && /^n[º°]\s*/i.test(tokens[0])) {
+                number = tokens.shift()!.replace(/^n[º°]\s*/i, '').trim();
+            }
+
+            let neighborhood = '';
+            let city = '';
+            if (tokens.length >= 2) {
+                city = tokens.pop()!;
+                neighborhood = tokens.join(', ');
+            } else if (tokens.length === 1) {
+                neighborhood = tokens[0];
+            }
+
+            return { zipCode, street, number, complement: '', neighborhood, city, state: 'PB', ibgeCode: '' };
+        }
+
+        const parts = addressString
+            .split(' - ')
+            .map((p) => p.trim())
+            .filter((p) => p && p.toLowerCase() !== 'undefined' && p !== 'CEP: undefined');
         let zipCode = '';
         let neighborhood = '';
         let city = '';
@@ -181,8 +235,8 @@ export const parseAddressString = (addressString?: string | null) => {
         let complement = '';
 
         const lastPart = parts[parts.length - 1];
-        if (lastPart && lastPart.startsWith('CEP:')) {
-            zipCode = lastPart.replace('CEP:', '').trim();
+        if (lastPart && /^CEP:/i.test(lastPart)) {
+            zipCode = formatCEP(lastPart.replace(/^CEP:/i, '').trim());
             parts.pop();
         }
 

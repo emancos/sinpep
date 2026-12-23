@@ -7,6 +7,11 @@ import * as crypto from 'crypto';
 import { DoctorsService } from '../doctors/doctors.service';
 import { HealthCentersService } from '../health-centers/health-centers.service';
 import { getDefaultExecutingCnes } from '../common/constants/executing-unit.constants';
+import {
+  formatEsusAddress,
+  normalizeEsusGender,
+  parseEsusBirthDate,
+} from '../common/utils/esus-patient-normalizer.util';
 import { EventsGateway } from '../events/events.gateway';
 import { ReceptionEsusSyncService } from './reception-esus-sync.service';
 
@@ -788,9 +793,7 @@ export class ReceptionService {
     }
 
     const now = new Date().toISOString();
-    const builtAddress = esusData?.pacienteEndereco
-      ? `${esusData.pacienteEndereco} - ${esusData.pacienteBairro} - CEP: ${esusData.pacienteCep}`
-      : null;
+    const builtAddress = formatEsusAddress(esusData);
 
     let patientId: string;
     let reusedExisting = false;
@@ -838,10 +841,8 @@ export class ReceptionService {
         name: esusData.pacienteNome,
         cpf: rawCpf || null,
         cns: rawCns || null,
-        birthDate: esusData.pacienteDtNascimento
-          ? new Date(esusData.pacienteDtNascimento).toISOString()
-          : now,
-        gender: esusData.pacienteCoSexo === 'F' ? 'Feminino' : esusData.pacienteCoSexo === 'M' ? 'Masculino' : 'Outro',
+        birthDate: parseEsusBirthDate(esusData.pacienteDtNascimento, now),
+        gender: normalizeEsusGender(esusData.pacienteCoSexo),
         healthCenterId: healthCenterId,
         healthAgentId: healthAgentId || null,
         address: builtAddress,

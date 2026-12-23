@@ -8,6 +8,11 @@ import * as crypto from 'crypto';
 import { IntegraSusService } from '../integra-sus/integra-sus.service';
 import { EsusDoctorImporterService } from './esus-doctor-importer.service';
 import { getDefaultExecutingCnes } from '../common/constants/executing-unit.constants';
+import {
+  formatEsusAddress,
+  normalizeEsusGender,
+  parseEsusBirthDate,
+} from '../common/utils/esus-patient-normalizer.util';
 
 export interface EsusDocSource {
   coSolicitacao: string;
@@ -577,15 +582,7 @@ export class EsusImportService {
           if (found) existingPatient = found;
         }
 
-        const fullAddress = [
-          src.pacienteEndereco,
-          src.pacienteNuLogradouro ? `nº ${src.pacienteNuLogradouro}` : null,
-          src.pacienteBairro,
-          src.pacienteNoMunicipioResidencia,
-          src.pacienteCep ? `CEP ${src.pacienteCep}` : null,
-        ]
-          .filter(Boolean)
-          .join(', ');
+        const fullAddress = formatEsusAddress(src);
 
         if (existingPatient) {
           patientId = existingPatient.id;
@@ -606,11 +603,7 @@ export class EsusImportService {
           }
         } else {
           // Cria novo paciente no SINPeP (CPF pode ser nulo se paciente só possuir CNS)
-          let birthDateStr = '1980-01-01T00:00:00.000Z';
-          if (src.pacienteDtNascimento) {
-            const parsed = new Date(src.pacienteDtNascimento);
-            if (!isNaN(parsed.getTime())) birthDateStr = parsed.toISOString();
-          }
+          const birthDateStr = parseEsusBirthDate(src.pacienteDtNascimento);
 
           await tx.insert(schema.patients).values({
             id: patientId,
@@ -619,7 +612,7 @@ export class EsusImportService {
             cns: rawCns || null,
             email: emailToSave,
             birthDate: birthDateStr,
-            gender: src.pacienteCoSexo === 'F' ? 'F' : 'M',
+            gender: normalizeEsusGender(src.pacienteCoSexo),
             address: fullAddress || null,
             healthCenterId,
             attentionLevel: 1,
