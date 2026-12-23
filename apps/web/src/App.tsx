@@ -5,6 +5,12 @@ import { Login } from './pages/Login';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { Layout } from './components/Layout';
 import { RouteLoadingFallback } from './components/RouteLoadingFallback';
+import {
+  OCI_READ_PERMISSIONS,
+  OCI_WRITE_PERMISSIONS,
+  RECEPTION_ACCESS_PERMISSIONS,
+  REGULATION_DETAILS_PERMISSIONS,
+} from './config/routePermissions';
 import { ConfirmProvider } from './contexts/ConfirmContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { FontSizeProvider } from './contexts/FontSizeContext';
@@ -169,7 +175,7 @@ function App() {
                   <Route path="/privacidade" element={<PrivacyPolicy />} />
 
                   {/* Protected Fullscreen TV Panel (outside sidebar Layout) */}
-                  <Route element={<ProtectedRoute />}>
+                  <Route element={<ProtectedRoute requiredAnyPermission={RECEPTION_ACCESS_PERMISSIONS} />}>
                     <Route path="/reception/tv" element={<TvPanel />} />
                   </Route>
 
@@ -185,16 +191,24 @@ function App() {
                         <Route path="/bpa" element={<BpaPage />} />
                       </Route>
 
-                      <Route path="/reception" element={<Reception />} />
-                      <Route path="/reception/queue" element={<WaitingList />} />
-                      <Route path="/oci" element={<OciListPage />} />
-                      <Route path="/oci/new" element={<CreateOciEpisodePage />} />
-                      <Route path="/oci/indicators" element={<OciIndicatorsPage />} />
-                      <Route path="/oci/docs" element={<Navigate to="/docs/fluxo-oci" replace />} />
+                      <Route element={<ProtectedRoute requiredAnyPermission={RECEPTION_ACCESS_PERMISSIONS} />}>
+                        <Route path="/reception" element={<Reception />} />
+                        <Route path="/reception/queue" element={<WaitingList />} />
+                      </Route>
+
+                      <Route element={<ProtectedRoute requiredAnyPermission={OCI_READ_PERMISSIONS} />}>
+                        <Route path="/oci" element={<OciListPage />} />
+                        <Route path="/oci/indicators" element={<OciIndicatorsPage />} />
+                        <Route path="/oci/docs" element={<Navigate to="/docs/fluxo-oci" replace />} />
+                        <Route path="/oci/:id" element={<OciEpisodeDetailPage />} />
+                      </Route>
+                      <Route element={<ProtectedRoute requiredAnyPermission={OCI_WRITE_PERMISSIONS} />}>
+                        <Route path="/oci/new" element={<CreateOciEpisodePage />} />
+                        <Route path="/oci/:id/edit" element={<EditOciEpisodePage />} />
+                      </Route>
+
                       <Route path="/docs" element={<DocsPage />} />
                       <Route path="/docs/:slug" element={<DocsPage />} />
-                      <Route path="/oci/:id/edit" element={<EditOciEpisodePage />} />
-                      <Route path="/oci/:id" element={<OciEpisodeDetailPage />} />
 
                       <Route element={<ProtectedRoute requiredPermission="regulation-solicitor:read" />}>
                         <Route path="/regulation/solicitor" element={<SolicitorInbox />} />
@@ -209,7 +223,9 @@ function App() {
                         <Route path="/regulation/esus-import" element={<EsusImportPage />} />
                         <Route path="/regulation/requests/:id/change-procedure" element={<ChangeProcedurePage />} />
                       </Route>
-                      <Route path="/regulation/requests/:id" element={<RequestDetailsPage />} />
+                      <Route element={<ProtectedRoute requiredAnyPermission={REGULATION_DETAILS_PERMISSIONS} />}>
+                        <Route path="/regulation/requests/:id" element={<RequestDetailsPage />} />
+                      </Route>
 
                       {/* Agendas & Escalas de Atendimento */}
                       <Route element={<ProtectedRoute requiredPermission="schedules:read" />}>

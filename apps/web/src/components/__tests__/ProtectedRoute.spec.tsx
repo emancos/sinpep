@@ -6,6 +6,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ProtectedRoute } from '../ProtectedRoute';
 import { SwitchProfileModal } from '../SwitchProfileModal';
+import {
+  OCI_READ_PERMISSIONS,
+  OCI_WRITE_PERMISSIONS,
+  RECEPTION_ACCESS_PERMISSIONS,
+  REGULATION_DETAILS_PERMISSIONS,
+} from '../../config/routePermissions';
 import { useAuthStore } from '../../store/useAuthStore';
 import api from '../../services/api';
 
@@ -93,6 +99,22 @@ describe('ProtectedRoute & SwitchProfileModal (transição e isolamento de perfi
             </Route>
             <Route element={<ProtectedRoute requiredPermission="admin:access" />}>
               <Route path="/admin/users" element={<div>Gestão de Utilizadores</div>} />
+            </Route>
+            <Route element={<ProtectedRoute requiredAnyPermission={RECEPTION_ACCESS_PERMISSIONS} />}>
+              <Route path="/reception" element={<div>Agenda e Recepção</div>} />
+              <Route path="/reception/tv" element={<div>Painel TV</div>} />
+            </Route>
+            <Route element={<ProtectedRoute requiredAnyPermission={OCI_READ_PERMISSIONS} />}>
+              <Route path="/oci" element={<div>Gestão de OCIs</div>} />
+            </Route>
+            <Route element={<ProtectedRoute requiredAnyPermission={OCI_WRITE_PERMISSIONS} />}>
+              <Route path="/oci/new" element={<div>Nova OCI</div>} />
+            </Route>
+            <Route element={<ProtectedRoute requiredAnyPermission={REGULATION_DETAILS_PERMISSIONS} />}>
+              <Route path="/regulation/requests/:id" element={<div>Detalhes da Solicitação</div>} />
+            </Route>
+            <Route element={<ProtectedRoute requiredAllPermissions={['patients:read', 'patients:write']} />}>
+              <Route path="/patients/strict" element={<div>Escrita Estrita</div>} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -241,5 +263,120 @@ describe('ProtectedRoute & SwitchProfileModal (transição e isolamento de perfi
       expect(screen.getByText('Gestão de Utilizadores')).toBeInTheDocument();
     });
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('bloqueia Recepção para Regulador e bloqueia OCI e Detalhes de Regulação para Recepcionista', async () => {
+    const token = createValidJwt('user-rec');
+    const recepcionistaProfile = {
+      id: 'prof-rec',
+      name: 'Recepcionista',
+      description: 'Recepção',
+      isDefault: false,
+    };
+
+    // 1. Recepcionista acessa /reception, mas é bloqueada em /oci e /regulation/requests/123
+    useAuthStore.getState().login(
+      token,
+      { id: 'user-rec', name: 'Maria Recepção', email: 'rec@sinpep.local', profileName: 'Recepcionista' },
+      ['rooms:read', 'patients:read', 'schedules:read'],
+      recepcionistaProfile,
+      [recepcionistaProfile],
+    );
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: {
+        id: 'user-rec',
+        name: 'Maria Recepção',
+        email: 'rec@sinpep.local',
+        activeProfile: recepcionistaProfile,
+        availableProfiles: [recepcionistaProfile],
+        permissions: ['rooms:read', 'patients:read', 'schedules:read'],
+      },
+    });
+
+    const r1 = renderApp('/reception');
+    await waitFor(() => {
+      expect(screen.getByText('Agenda e Recepção')).toBeInTheDocument();
+    });
+    r1.unmount();
+
+    const r2 = renderApp('/oci');
+    await waitFor(() => {
+      expect(screen.getByText('Página Inicial')).toBeInTheDocument();
+    });
+    expect(toast.error).toHaveBeenCalled();
+    r2.unmount();
+
+    vi.clearAllMocks();
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: {
+        id: 'user-rec',
+        name: 'Maria Recepção',
+        email: 'rec@sinpep.local',
+        activeProfile: recepcionistaProfile,
+        availableProfiles: [recepcionistaProfile],
+        permissions: ['rooms:read', 'patients:read', 'schedules:read'],
+      },
+    });
+
+    const r3 = renderApp('/regulation/requests/req-1');
+    await waitFor(() => {
+      expect(screen.getByText('Página Inicial')).toBeInTheDocument();
+    });
+    expect(toast.error).toHaveBeenCalled();
+    r3.unmount();
+  });
+
+  it('permite OCI e Detalhes de Regulação para Solicitante, mas bloqueia Recepção e requiredAllPermissions incompleto', async () => {
+    const token = createValidJwt('user-sol');
+    useAuthStore.getState().login(
+      token,
+      { id: 'user-sol', name: 'Carlos Solicitante', email: 'sol@sinpep.local', profileName: 'Solicitante (UBS)' },
+      ['regulation-solicitor:read', 'patients:read'],
+      solicitanteProfile,
+      [solicitanteProfile],
+    );
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: {
+        id: 'user-sol',
+        name: 'Carlos Solicitante',
+        email: 'sol@sinpep.local',
+        activeProfile: solicitanteProfile,
+        availableProfiles: [solicitanteProfile],
+        permissions: ['regulation-solicitor:read', 'patients:read'],
+      },
+    });
+
+    const r1 = renderApp('/regulation/requests/req-99');
+    await waitFor(() => {
+      expect(screen.getByText('Detalhes da Solicitação')).toBeInTheDocument();
+    });
+    r1.unmount();
+
+    const r2 = renderApp('/oci');
+    await waitFor(() => {
+      expect(screen.getByText('Gestão de OCIs')).toBeInTheDocument();
+    });
+    r2.unmount();
+
+    // Sem permissão de escrita em OCI, /oci/new deve ser bloqueado
+    const r3 = renderApp('/oci/new');
+    await waitFor(() => {
+      expect(screen.getByText('Página Inicial')).toBeInTheDocument();
+    });
+    r3.unmount();
+
+    // Sem rooms:read, /reception/tv deve ser bloqueado
+    const r4 = renderApp('/reception/tv');
+    await waitFor(() => {
+      expect(screen.getByText('Página Inicial')).toBeInTheDocument();
+    });
+    r4.unmount();
+
+    // Sem patients:write, requiredAllPermissions deve bloquear
+    const r5 = renderApp('/patients/strict');
+    await waitFor(() => {
+      expect(screen.getByText('Página Inicial')).toBeInTheDocument();
+    });
+    r5.unmount();
   });
 });

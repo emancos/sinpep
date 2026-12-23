@@ -125,5 +125,29 @@ describe('Layout (renderização de menus conforme perfil ativo)', () => {
     // NÃO deve exibir Administração nem Central de Regulação
     expect(screen.queryByText('Administração')).not.toBeInTheDocument();
     expect(screen.queryByText('Central de Regulação')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Gestão de OCIs').length).toBeGreaterThan(0);
+  });
+
+  it('oculta Gestão de OCIs e módulos de regulação para o perfil Recepcionista', () => {
+    useAuthStore.getState().login(
+      'token-rec',
+      {
+        id: 'usr-rec',
+        name: 'Maria Recepção',
+        email: 'rec@sinpep.local',
+        profileName: 'Recepcionista',
+      },
+      ['rooms:read', 'patients:read', 'schedules:read', 'schedules:book'],
+      { id: 'prof-rec', name: 'Recepcionista' },
+      [{ id: 'prof-rec', name: 'Recepcionista' }],
+    );
+
+    renderLayout();
+
+    expect(screen.getAllByText('Agenda & Recepção').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Pacientes').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Gestão de OCIs')).not.toBeInTheDocument();
+    expect(screen.queryByText('Central de Regulação')).not.toBeInTheDocument();
+    expect(screen.queryByText('Solicitação')).not.toBeInTheDocument();
   });
 });

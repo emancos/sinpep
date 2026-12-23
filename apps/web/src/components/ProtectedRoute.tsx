@@ -10,9 +10,15 @@ import { useSessionMonitor } from '../hooks/useSessionMonitor';
 
 interface ProtectedRouteProps {
   requiredPermission?: string;
+  requiredAnyPermission?: readonly string[];
+  requiredAllPermissions?: readonly string[];
 }
 
-export const ProtectedRoute = ({ requiredPermission }: ProtectedRouteProps) => {
+export const ProtectedRoute = ({
+  requiredPermission,
+  requiredAnyPermission,
+  requiredAllPermissions,
+}: ProtectedRouteProps) => {
   const {
     token,
     isAuthenticated,
@@ -61,10 +67,17 @@ export const ProtectedRoute = ({ requiredPermission }: ProtectedRouteProps) => {
     activeProfile?.name === 'Administrador' ||
     effectivePermissions.includes('admin:access');
 
+  const hasSinglePermission =
+    !requiredPermission || effectivePermissions.includes(requiredPermission);
+  const hasAnyPermission =
+    !requiredAnyPermission?.length ||
+    requiredAnyPermission.some((permission) => effectivePermissions.includes(permission));
+  const hasAllPermissions =
+    !requiredAllPermissions?.length ||
+    requiredAllPermissions.every((permission) => effectivePermissions.includes(permission));
+
   const hasAccess =
-    !requiredPermission ||
-    effectivePermissions.includes(requiredPermission) ||
-    isProfileAdmin;
+    isProfileAdmin || (hasSinglePermission && hasAnyPermission && hasAllPermissions);
 
   const isDenied = Boolean(
     isValidSession &&

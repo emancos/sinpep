@@ -45,6 +45,7 @@ import {
   registerChangelogAccessAndCheckBadge,
   markChangelogAsClicked,
 } from '../config/changelog';
+import { hasAnyPermission, OCI_READ_PERMISSIONS } from '../config/routePermissions';
 
 export const Layout = () => {
   const {
@@ -155,7 +156,9 @@ export const Layout = () => {
     ...(permissions.includes('patients:read') || isAdmin ? [
       { name: 'Pacientes', path: '/patients', icon: Users },
     ] : []),
-    { name: 'Gestão de OCIs', path: '/oci', icon: Activity },
+    ...(hasAnyPermission(permissions, OCI_READ_PERMISSIONS, isAdmin) ? [
+      { name: 'Gestão de OCIs', path: '/oci', icon: Activity },
+    ] : []),
 
     ...(permissions.includes('procedures:read') && isDoctor ? [
       { name: 'Procedimentos', path: '/procedures', icon: Stethoscope },
