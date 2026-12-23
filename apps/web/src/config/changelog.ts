@@ -32,6 +32,27 @@ export const MAX_UNSEEN_ACCESSES = 3;
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: '1.15.1',
+    date: '23 de dezembro de 2026',
+    summary: 'Confirmação individual por chave ao adicionar pacientes à fila da Recepção e correção dos dados cadastrais importados via e-SUS Regulação.',
+    items: [
+      {
+        type: 'feat',
+        title: 'Confirmação Individual por Chave na Fila de Espera da Recepção',
+        description:
+          'A validação da chave de atendimento (SINPeP ou chave de 6 caracteres do e-SUS Regulação) passou a ser realizada diretamente no modal "Adicionar à Fila de Espera" de cada paciente, tornando a confirmação individual obrigatória na recepção.',
+        module: 'Recepção',
+      },
+      {
+        type: 'fix',
+        title: 'Correção nos Dados de Pacientes Importados do e-SUS',
+        description:
+          'Corrigido o preenchimento de data de nascimento, gênero e campos de endereço (CEP, logradouro, número, complemento, bairro, cidade e UF) nos cadastros de pacientes importados via e-SUS Regulação, inclusive para registros já existentes.',
+        module: 'Pacientes',
+      },
+    ],
+  },
+  {
     version: '1.15.0',
     date: '23 de dezembro de 2026',
     summary: 'Carregamento inicial mais rápido, controle de acesso reforçado por perfil, recuperação amigável de falhas e registro unificado de auditoria (LGPD).',
@@ -56,13 +77,6 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
         description:
           'Os módulos de Recepção, Painel TV, Gestão de OCIs e detalhes de solicitações de Regulação passaram a seguir de forma ainda mais rigorosa as permissões do perfil ativo, exibindo no menu apenas o que está liberado para cada usuário.',
         module: 'Segurança',
-      },
-      {
-        type: 'feat',
-        title: 'Confirmação Individual por Chave na Fila de Espera da Recepção',
-        description:
-          'A validação da chave de atendimento (SINPeP ou chave de 6 caracteres do e-SUS Regulação) passou a ser feita diretamente no modal "Adicionar à Fila de Espera" de cada paciente, tornando a confirmação individual obrigatória na recepção.',
-        module: 'Recepção',
       },
       {
         type: 'feat',
