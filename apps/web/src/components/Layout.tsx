@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { Suspense, useState, useEffect } from 'react';
 import { RouteLoadingFallback } from './RouteLoadingFallback';
+import { ErrorBoundary } from './ErrorBoundary';
 import { Breadcrumb } from './Breadcrumb';
 import { NotificationBell } from './NotificationBell';
 import { ThemeToggle } from './ThemeToggle';
@@ -642,9 +643,11 @@ export const Layout = () => {
 
         {/* Content Area */}
         <main className="flex-1 overflow-y-auto min-h-0 p-3 lg:p-6 pb-20 md:pb-6 relative">
-          <Suspense fallback={<RouteLoadingFallback />}>
-            <Outlet />
-          </Suspense>
+          <ErrorBoundary variant="inline" resetKeys={[location.pathname]}>
+            <Suspense fallback={<RouteLoadingFallback />}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
         </main>
 
         {/* Switch Profile Modal */}

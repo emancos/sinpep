@@ -27,6 +27,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
 import { BpaModule } from './bpa/bpa.module';
 import { OciModule } from './oci/oci.module';
 import { DocsModule } from './docs/docs.module';
+import { TelemetryModule } from './telemetry/telemetry.module';
 
 @Module({
   imports: [
@@ -56,6 +57,7 @@ import { DocsModule } from './docs/docs.module';
     BpaModule,
     OciModule,
     DocsModule,
+    TelemetryModule,
   ],
   controllers: [AppController],
   providers: [AppService],

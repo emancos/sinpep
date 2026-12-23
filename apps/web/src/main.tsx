@@ -10,6 +10,10 @@ import './index.css'
 import './services/api'
 import './i18n'
 import App from './App.tsx'
+import { ErrorBoundary } from './components/ErrorBoundary'
+import { initGlobalErrorTelemetry } from './services/errorTelemetry'
+
+initGlobalErrorTelemetry()
 
 const queryClient = new QueryClient({
     defaultOptions: {
@@ -21,8 +25,10 @@ const queryClient = new QueryClient({
 
 createRoot(document.getElementById('root')!).render(
     <StrictMode>
-        <QueryClientProvider client={queryClient}>
-            <App />
-        </QueryClientProvider>
+        <ErrorBoundary variant="fullscreen">
+            <QueryClientProvider client={queryClient}>
+                <App />
+            </QueryClientProvider>
+        </ErrorBoundary>
     </StrictMode>,
 )
